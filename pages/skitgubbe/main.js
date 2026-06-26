@@ -2,6 +2,7 @@ import { Engine } from "engine";
 import { InputEvents } from "input-events";
 import { Pile } from "card";
 import { Table } from "table";
+import { Vector } from "vector";
 
 let engine, events, table;
 async function load() {
@@ -12,13 +13,13 @@ async function load() {
 
   
   for (let player of table.players) {
-    table.piles.push(new Pile());
-    table.piles.push(new Pile());
-    table.piles.push(new Pile());
+    // table.piles.push(new Pile([], Vector.Zero, events));
+    // table.piles.push(new Pile([], Vector.Zero, events));
+    // table.piles.push(new Pile([], Vector.Zero, events));
   }
 
   engine.loop(draw); // cool function
-  // draw();
+  draw();
 }
 
 function draw() {

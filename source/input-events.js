@@ -450,18 +450,21 @@ export class InputEvents extends EventTarget {
       case "mouse-up":
       case "mouse-down":
         this.addEventListener(eventname, callback);
-
+        break;
       case "move":
       case "down":
       case "up":
         this.mouse.addEventListener(eventname, callback);
         this.touch.addEventListener(eventname, callback);
+        break;
 
       case "cancel":
         this.touch.addEventListener(eventname, callback);
+        break;
 
       default:
         this.keyboard.on(eventname, callback);
+        break;
     }
   }
 }
