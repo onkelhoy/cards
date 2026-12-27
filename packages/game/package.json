@@ -9,7 +9,8 @@
   "version": "0.0.1",
   "scripts": {
     "build": "npx @papit/build -- --error --ancestors",
-    "start": "npx @papit/server --info --live"
+    "start": "npx @papit/server --info --live",
+    "pages": "npm run build && npx @papit/static -- --base /cards/ --output ../../docs --info"
   },
   "main": "./lib/bundle.js",
   "types": "./lib/bundle.d.ts",

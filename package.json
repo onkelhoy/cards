@@ -8,14 +8,25 @@
         "build": "npx @papit/build",
         "start": "node bin/start.mjs",
         "signal": "npx papit-signal-server --port 3599",
-        "test": "npm test --workspaces --if-present"
+        "test": "npm test --workspaces --if-present",
+        "pages": "npm run pages --workspace=@cards/game"
     },
     "packageManager": "npm@11.6.2",
-    "engines": { "node": ">=20" },
+    "engines": {
+        "node": ">=20"
+    },
     "author": "henry",
     "license": "MIT",
-    "repository": { "type": "git", "url": "git+https://github.com/onkelhoy/cards.git" },
-    "workspaces": ["packages/**/*", "!packages/**/asset/**", "!packages/**/dist/**", "!packages/**/lib/**"],
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/onkelhoy/cards.git"
+    },
+    "workspaces": [
+        "packages/**/*",
+        "!packages/**/asset/**",
+        "!packages/**/dist/**",
+        "!packages/**/lib/**"
+    ],
     "devDependencies": {
         "@papit/arguments": "*",
         "@papit/build": "*",
