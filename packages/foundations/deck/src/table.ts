@@ -144,7 +144,7 @@ function first(state: State) {
     const low = rules && lowest(state, rules, here.length ? here : playing(state));
     if (low) state.starter = low.seat;
     state.turn = state.starter;
-    say(state, `${seatName(state, state.turn)} starts${low ? `, lowest card: ${low.rank}` : ""}`);
+    say(state, `${seatName(state, state.turn)} starts${low ? `, lowest card: ${low.name}` : ""}`);
 }
 
 /** Everyone who's here is ready: off we go. */

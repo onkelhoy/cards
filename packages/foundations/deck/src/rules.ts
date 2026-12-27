@@ -12,16 +12,17 @@ export function fits(rules: Rules, top: Face | undefined, face: Face) {
 /** Best first: what removes the pile, what goes on anything, then high to low. */
 export const ranking = (rules: Rules): Rank[] => [...new Set([...rules.burn, ...rules.wild, ...[...rules.order].reverse()])];
 
-/** Who has the lowest card in hand, the next lowest when that's the same. All the same: the first of them. */
+/** Of the same rank the highest suit starts. */
+const FIRST = ["H", "S", "D", "C"], SIGN: Record<string, string> = { H: "♥", S: "♠", D: "♦", C: "♣" };
+
+/** Who has the lowest card in hand, of those the highest suit: the three of hearts always starts. */
 export function lowest(state: State, rules: Rules, seats: Seat[]) {
     const best = ranking(rules);
-    const worst = (seat: Seat) => pileOf(state, pileId(rules.hand, seat.id)).cards.map(card => best.indexOf(rankOf(card.face))).sort((a, b) => b - a);
-    const all = seats.map(seat => ({ seat, cards: worst(seat) })).filter(one => one.cards.length);
-    all.sort((a, b) => {
-        const at = a.cards.findIndex((card, n) => card !== b.cards[n]);
-        return at < 0 ? 0 : (b.cards[at] ?? -1) - a.cards[at];
-    });
-    return all.length ? { seat: all[0].seat.id, rank: best[all[0].cards[0]] } : null;
+    const worth = ({ face }: Card) => best.indexOf(rankOf(face)) * 4 + 3 - FIRST.indexOf(face[0]);
+    let low: { seat: string; card: Card } | null = null;
+    for (const seat of seats) for (const card of pileOf(state, pileId(rules.hand, seat.id)).cards)
+        if (!low || worth(card) > worth(low.card)) low = { seat: seat.id, card };
+    return low && { seat: low.seat, name: rankOf(low.card.face) + SIGN[low.card.face[0]] };
 }
 
 const topOf = (pile: Pick<Pile, "cards">) => pile.cards[pile.cards.length - 1];
