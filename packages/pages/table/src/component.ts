@@ -1,5 +1,5 @@
 import { CustomElement } from "@papit/web-component";
-import { hasGoals, nameOf, nextPlace, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
+import { canDraw, hasGoals, nameOf, nextPlace, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
 import "@cards/card";
 import type { Card } from "@cards/card";
 import "@cards/share";
@@ -205,8 +205,17 @@ export class Table extends CustomElement {
     };
 
     /** Something I can pick up: my own, or an open pile's. */
+    /** I have too few cards, and this is where I take one. */
+    private drawing(pile: PileView) { return pile.id === this.rules?.draw && canDraw(this._view!); }
+    private draw = () => {
+        const { rules } = this;
+        if (!rules) return;
+        buzz(8);
+        this.act({ type: "move", from: rules.draw, to: pileId(rules.hand, this._view!.me) });
+    };
+
     private mine(pile: PileView) {
-        return pile.owner === this._view?.me || (!pile.owner && !this.rules && this.def(pile).take !== "owner");
+        return pile.owner === this._view?.me || this.drawing(pile) || (!pile.owner && !this.rules && this.def(pile).take !== "owner");
     }
 
     // ------------------------------------------------------------------ showing it
@@ -350,7 +359,7 @@ export class Table extends CustomElement {
                 this.piles.set(id, element);
             }
             const hand = this.def(pile).layout === "hand";
-            element.className = `pile${hand ? " hand" : ""}${this.def(pile).goal ? " goal" : ""}`;
+            element.className = `pile${hand ? " hand" : ""}${this.def(pile).goal ? " goal" : ""}${this.drawing(pile) ? " take" : ""}`;
             Object.assign(element.style, { translate: `${box.x}px ${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
             const label = !pile.owner && this.def(pile).layout !== "down" && (name || pile.count > 1) ? `${name} ${pile.count || ""}`.trim() : pile.owner ? name : "";
             element.firstElementChild!.textContent = label;
@@ -470,7 +479,9 @@ export class Table extends CustomElement {
         }
         else if (me?.dealt)
         {
-            if (view.phase === "setup") buttons.push([me.ready ? "Not ready" : "Ready", () => this.act({ type: "ready", ready: !me.ready }), !me.ready]);
+            const drawing = canDraw(view);
+            if (drawing) buttons.push(["Draw", this.draw, true]);
+            if (view.phase === "setup") buttons.push([me.ready ? "Not ready" : "Ready", () => this.act({ type: "ready", ready: !me.ready }), !me.ready && !drawing]);
             if (rules && view.phase === "setup" && picked.some(id => this.holder(id)?.def !== rules.hand)) buttons.push(["Pick up", () => this.send(pileId(rules.hand, view.me))]);
             if (rules && view.phase === "play")
             {
@@ -596,7 +607,13 @@ export class Table extends CustomElement {
     private along(id: string, pile: PileView): string[] {
         const at = pile.cards.findIndex(card => card.id === id), card = pile.cards[at];
         if (this.def(pile).layout === "down" && card.up) return pile.cards.slice(at).map(other => other.id);
-        if (this.rules && this.def(pile).layout !== "hand" && card.up) return pile.cards.filter(other => other.up).map(other => other.id);
+        if (this.rules && this.def(pile).layout !== "hand" && card.up)
+        {
+            const up = pile.cards.filter(other => other.up).map(other => other.id);
+            // before the start one stays behind: an empty place is open to anyone
+            const stays = this._view!.phase === "setup" ? up.find(other => other !== id) : undefined;
+            return up.filter(other => other !== stays);
+        }
         return [id];
     }
 
@@ -606,6 +623,8 @@ export class Table extends CustomElement {
         const def = this.def(pile), { rules } = this, view = this._view;
         const twice = this.tapped.id === id && performance.now() - this.tapped.at < DOUBLE_MS;
         this.tapped = { id, at: performance.now() };
+
+        if (this.drawing(pile)) return this.draw();
 
         if (twice && rules && view.phase === "play" && this.mine(pile))
         {
@@ -631,8 +650,9 @@ export class Table extends CustomElement {
             return this.send(next.to);
         }
 
-        const group = this.along(id, pile);
         const had = this.picked.has(id);
+        // while arranging they're put back one by one
+        const group = had && view.phase === "setup" ? [id] : this.along(id, pile);
         // with rules only the same rank goes together
         if (!had && rules && [...this.picked].some(other => this.rank(other) !== this.rank(id))) this.picked.clear();
         if (!had && !rules && def.layout === "down") this.picked.clear();
@@ -654,6 +674,7 @@ export class Table extends CustomElement {
     private tapPile(id: string) {
         const pile = this.pile(id), view = this._view;
         if (!pile || !view) return;
+        if (this.drawing(pile)) return this.draw();
         if (this.picked.size) return this.send(id);
         const tap = this.def(pile).tap;
         // with rules the draw pile deals itself, and guessing has its own button

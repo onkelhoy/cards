@@ -289,6 +289,11 @@ cd-card.gone {
     font-variant-numeric: tabular-nums;
 }
 
+/* I can draw */
+.pile.take {
+    box-shadow: 0 0 0 3px #ffd75e, 0 0 22px rgb(255 215 94 / .55);
+}
+
 /* an ace goes here */
 .pile.goal::after {
     content: "A";

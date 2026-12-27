@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { act, cleanDraft, hasGoals, nextPlace, faces, newDraft, sameGame, toPreset, fits, newTable, playable, PRESETS, rankOf, sit, viewOf } from "@cards/deck";
+import { act, canDraw, cleanDraft, hasGoals, nextPlace, faces, newDraft, sameGame, toPreset, fits, newTable, playable, PRESETS, rankOf, sit, viewOf } from "@cards/deck";
 
 const preset = id => PRESETS.find(other => other.id === id);
 function seeded(seed) {
@@ -30,8 +30,9 @@ function scene({ hands, play = [], draw = [], slots = {}, turn = 0 }) {
     const id = face => state.piles.flatMap(other => other.cards).find(card => card.face === face).id;
     const go = (i, ...list) => { state = act(state, seats[i], { type: "move", to: "pile", cards: list.map(id) }); return state; };
     const does = (i, type) => { state = act(state, seats[i], { type }); return state; };
+    const draws = i => { const top = pile(state, "draw").cards.at(-1); state = act(state, seats[i], { type: "move", cards: [top.id], to: `${seats[i]}:hand` }); return state; };
     const faces = where => pile(state, where).cards.map(card => card.face);
-    return { seats, go, does, faces, get state() { return state; } };
+    return { seats, go, does, draws, faces, get state() { return state; } };
 }
 
 test("deal: 3 down, 3 up, 3 in hand, the rest to draw", () => {
@@ -97,12 +98,16 @@ test("four in a row removes it, over two players, but only where it fits", () =>
 test("fast: add the same card just drawn, until the next one played", () => {
     const s = scene({ hands: [["S4", "H8", "D9"], ["C5", "D6", "SK"]], draw: ["C9", "H4"] });
     s.go(0, "S4");
+    assert.equal(s.faces(`${s.seats[0]}:hand`).length, 2, "nobody draws for me");
+    s.draws(0);
     assert.ok(s.faces(`${s.seats[0]}:hand`).includes("H4"));
+    assert.throws(() => s.draws(0), /already/);
     s.go(0, "H4");
     assert.equal(s.state.turn, s.seats[1]);
     assert.throws(() => s.go(0, "H8"), /turn/);
     const late = scene({ hands: [["S4", "H8", "D9"], ["C5", "D6", "SK"]], draw: ["C9", "H4"] });
     late.go(0, "S4");
+    late.draws(0);
     late.go(1, "C5");
     assert.throws(() => late.go(0, "H4"), /turn|Needs|moved/);
 });
@@ -160,6 +165,10 @@ test("before the start: same on same, an open place takes anything from anyone",
     const move = (who, face, to) => { state = act(state, who, { type: "move", cards: [id(face)], to }); };
     const faces = where => pile(state, where).cards.map(card => card.face);
     move(me, "S4", `${other}:a`);
+    assert.equal(faces(`${me}:hand`).length, 2);
+    assert.throws(() => act(state, me, { type: "ready", ready: true }), /each|Draw/);
+    assert.throws(() => move(me, "D2", `${me}:hand`), /top/);
+    move(me, "D5", `${me}:hand`);
     assert.equal(faces(`${me}:hand`).length, 3);
     assert.throws(() => move(me, "H9", `${other}:a`), /another 4/);
     assert.throws(() => move(me, "DK", `${me}:a`), /another 7/);
@@ -169,6 +178,17 @@ test("before the start: same on same, an open place takes anything from anyone",
     move(other, "H8", `${me}:a`);
     assert.deepEqual(faces(`${me}:a`), ["C2", "H8"]);
     assert.throws(() => move(me, "DK", `${me}:a`), /another 8/);
+});
+
+test("you draw yourself, and have to before playing on", () => {
+    const s = scene({ hands: [["S4", "H8", "D9"], ["C5", "D6", "SK"]], draw: ["C9", "H7", "H4"] });
+    s.go(0, "S4");
+    s.go(1, "C5");
+    assert.throws(() => s.go(0, "H8"), /Draw up to 3/);
+    assert.throws(() => act(s.state, s.seats[0], { type: "move", from: "draw", to: "pile" }), /hand/);
+    s.draws(0);
+    s.go(0, "H8");
+    assert.equal(s.state.out.length, 0);
 });
 
 test("never out on a 2, 10 or ace", () => {
@@ -223,7 +243,8 @@ test("whole games: bots get to an end and no card is ever lost", () => {
         {
             const me = state.turn;
             assert.ok(me, "someone's turn");
-            const view = viewOf(state, me, me);
+            let view = viewOf(state, me, me);
+            for (; canDraw(view); view = viewOf(state, me, me)) state = act(state, me, { type: "move", from: "draw", to: `${me}:hand` });
             const mine = view.piles.filter(other => other.owner === me);
             const hand = mine.find(other => other.def === "hand").cards;
             const up = mine.filter(other => other.def !== "hand").flatMap(other => other.cards.filter(card => card.up));

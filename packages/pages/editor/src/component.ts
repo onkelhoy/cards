@@ -292,7 +292,7 @@ export class Editor extends CustomElement {
                                 ${this.toggle("climb.on", "Same or higher, get rid of all cards")}
                                 ${climb ? this.toggle("climb.aceLow", "Ace is the lowest") : ""}
                                 ${climb ? this.stepper("climb.row", "Alike that clear the pile", draft.climb.row ? undefined : "off") : ""}
-                                ${climb ? this.stepper("climb.hold", "Draw back up to") : ""}
+                                ${climb ? this.stepper("climb.hold", "Draw up to this many") : ""}
                                 <div class="chips ranks">
                                     ${RANKS.map(rank => html`<button class="${`chip${rank === this.rank ? " on" : ""}${marked(rank) ? " marked" : ""}`}" aria-pressed="${rank === this.rank ? "true" : "false"}" data-value="${rank}" @click="${this.handleRank}">${rank}</button>`)}
                                 </div>

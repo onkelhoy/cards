@@ -40,9 +40,9 @@ export function referee(state: State, me: string, action: Action) {
     const exits = (cards: Card[]) => last(cards) && rules.noExit.includes(rankOf(cards[0].face));
     const special = rules.noExit.join(", ");
 
-    const refill = () => {
-        while (hand.cards.length < rules.hold && draw.cards.length) put(state, [topOf(draw)], hand);
-    };
+    /** Nobody draws for you, but you can't play on with too few. */
+    const short = () => hand.cards.length < rules.hold && draw.cards.length > 0;
+    const full = () => { if (short()) refuse(`Draw up to ${rules.hold} cards first`); };
     const myTurn = () => {
         if (state.phase !== "play") refuse(state.phase === "over" ? "This round is over" : "Not everyone is ready");
         if (state.turn !== me) refuse(`It's ${seatName(state, state.turn)}'s turn`);
@@ -61,14 +61,13 @@ export function referee(state: State, me: string, action: Action) {
         while (same < play.cards.length && rankOf(play.cards[play.cards.length - 1 - same].face) === rank) same++;
         const gone = rules.burn.includes(rank) || (rules.row > 0 && same >= rules.row);
 
-        refill();
         state.last = gone ? null : { seat: me, rank };
         if (gone) put(state, [...play.cards], pileOf(state, rules.burnt));
         say(state, `${name} played ${cards.map(() => rank).join(" ")}${gone ? ", the pile is gone" : ""}`);
 
         // someone adding to their own card doesn't move the turn on
         const turn = state.turn;
-        if (!hand.cards.length && slots.every(slot => !slot.cards.length))
+        if (!draw.cards.length && !hand.cards.length && slots.every(slot => !slot.cards.length))
         {
             state.out.push(me);
             state.last = null;
@@ -89,6 +88,7 @@ export function referee(state: State, me: string, action: Action) {
     if (action.type === "ready")
     {
         if (slots.some(slot => !topOf(slot)?.up)) refuse("Put a card on each of your three piles first");
+        full();
         return;
     }
     if (action.type === "pickup")
@@ -117,6 +117,14 @@ export function referee(state: State, me: string, action: Action) {
     const picked = pick(state, action);
     const cards = picked.map(({ card }) => card);
     if (!cards.length) refuse("Nothing there");
+    if (picked.some(({ pile }) => pile === draw))
+    {
+        if (state.phase === "over") refuse("This round is over");
+        if (action.to !== hand.id) refuse("What you draw goes in your hand");
+        if (!short()) refuse(`You have ${rules.hold} already`);
+        if (cards.length > 1 || cards[0] !== topOf(draw)) refuse("One at a time, from the top");
+        return put(state, cards, hand);
+    }
     if (state.phase === "setup") return arrange();
     if (action.to !== rules.play) refuse("Cards go on the pile");
     if (state.phase !== "play") myTurn();
@@ -141,6 +149,8 @@ export function referee(state: State, me: string, action: Action) {
     const rank = rankOf(cards[0].face);
     if (cards.some(card => rankOf(card.face) !== rank)) refuse("Only cards of the same kind together");
     if (state.turn !== me && !(state.last?.seat === me && state.last.rank === rank)) myTurn();
+    // adding to what I just played can go before drawing: that has to be quick
+    if (!(state.last?.seat === me && state.last.rank === rank)) full();
     const top = topOf(play);
     if (!fits(rules, top?.face, cards[0].face)) refuse(`Needs ${rankOf(top.face)} or higher`);
     if (exits(cards)) refuse(`You can't go out on ${special}`);
@@ -159,7 +169,7 @@ export function referee(state: State, me: string, action: Action) {
 
     /**
      * Before the start: the same cards go together, on anyone's piles. Picking up what lies in front leaves
-     * that place open, and then anyone can put anything there. Always `hold` in hand.
+     * that place open, and then anyone can put anything there.
      */
     function arrange() {
         const seat = state.seats.find(other => other.id === me)!;
@@ -176,6 +186,14 @@ export function referee(state: State, me: string, action: Action) {
         const lying = to.cards.find(card => card.up);
         if (lying && rankOf(lying.face) !== kind) refuse(`Only another ${rankOf(lying.face)} goes there`);
         put(state, cards, to);
-        refill();
     }
+}
+
+/** Too few in hand while there are cards to draw: I can take one. */
+export function canDraw(view: View) {
+    const { rules } = view.preset;
+    if (!rules || !view.strict || (view.phase !== "play" && view.phase !== "setup")) return false;
+    const count = (id: string) => view.piles.find(pile => pile.id === id)?.count ?? 0;
+    const me = view.seats.find(seat => seat.id === view.me);
+    return !!me?.dealt && !me.out && count(rules.draw) > 0 && count(pileId(rules.hand, view.me)) < rules.hold;
 }
