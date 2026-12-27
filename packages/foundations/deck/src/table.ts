@@ -126,6 +126,7 @@ function deal(state: State, rnd: Random) {
     }
     state.out = [];
     state.last = null;
+    state.tried = null;
     state.starter = nextSeat(state, state.starter);
     state.phase = preset.ready ? "setup" : "play";
     state.began = preset.ready ? null : Date.now();
@@ -152,6 +153,7 @@ function remove(state: State, id: string) {
     if (state.turn === id) state.turn = nextSeat(state, id);
     if (state.starter === id) state.starter = null;
     if (state.last?.seat === id) state.last = null;
+    if (state.tried === id) state.tried = null;
     state.piles = state.piles.filter(pile => pile.owner !== id);
     state.seats = state.seats.filter(other => other.id !== id);
     if (state.turn === id) state.turn = null;
@@ -237,17 +239,19 @@ function step(before: State, me: string, action: Action, host: boolean, rnd: Ran
             if (!playing(state).some(other => other.id === action.seat)) refuse("They're not playing");
             state.turn = action.seat;
             state.last = null;
+            state.tried = null;
             say(state, `${seatName(state, action.seat)}'s turn`);
             return state;
         case "strict":
             state.strict = action.on && !!state.preset.rules;
+            state.tried = null;
             say(state, state.strict ? "Rules on" : "Rules off, anything goes");
             return state;
         case "setup":
             state.preset = action.preset;
             state.decks = Math.min(8, Math.max(1, Math.floor(action.decks) || 1));
             state.strict = !!action.preset.rules;
-            Object.assign(state, { phase: "wait", piles: [], turn: null, starter: null, last: null, out: [], began: null, took: null });
+            Object.assign(state, { phase: "wait", piles: [], turn: null, starter: null, last: null, tried: null, out: [], began: null, took: null });
             for (const other of state.seats) Object.assign(other, { ready: false, dealt: false });
             return state;
     }
@@ -281,9 +285,9 @@ function step(before: State, me: string, action: Action, host: boolean, rnd: Ran
 
 /** What a player may know: the rest never leaves the host (and its backup). */
 export function viewOf(state: State, me: string, host: string): View {
-    const { rev, preset, decks, strict, phase, turn, last, note } = state;
+    const { rev, preset, decks, strict, phase, turn, last, tried, note } = state;
     return {
-        rev, preset, decks, strict, phase, turn, last, note, me, host,
+        rev, preset, decks, strict, phase, turn, last, tried, note, me, host,
         clock: state.took ?? (state.began ? Date.now() - state.began : null),
         seats: state.seats.map(({ key, peer, ...seat }) => ({ ...seat, out: state.out.indexOf(seat.id) + 1 })),
         piles: state.piles.map(pile => {

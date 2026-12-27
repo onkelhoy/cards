@@ -1,14 +1,16 @@
-import type { PileView, Preset, View } from "@cards/deck";
+import { rankOf, type PileView, type Preset, type View } from "@cards/deck";
 
 export type Box = { x: number; y: number; w: number; h: number };
 /** `r` in degrees: nobody puts a card down perfectly straight. */
-export type Spot = { x: number; y: number; z: number; r: number };
+export type Spot = { x: number; y: number; z: number; r: number; /** The next one covers its middle. */ tight?: boolean };
 export type Layout = { card: number; piles: Map<string, Box>; cards: Map<string, Spot> };
 
 /** How crooked cards lie, at most. */
 const TILT = { stack: 4.5, fan: 2.2, down: .8, hand: .9 };
 /** The hand is held like a fan: the outer cards lean out and sit lower. */
-const ARC = { lean: 2.4, most: 9, sink: .012 };
+const ARC = { lean: 2.4, most: 9, sink: .2 };
+/** Of the same cards behind each other in a big hand this much sticks out, together at most `most`. */
+const RISE = { step: .24, most: .72 };
 
 /** Always the same for a card on a pile, another when it lands somewhere else. */
 function tilt(card: string, pile: string, most: number) {
@@ -25,6 +27,36 @@ const LABEL = 16;
 const SHOWING = 26;
 const DOWN = { closed: .14, open: .42 };
 
+const rad = (degrees: number) => degrees * Math.PI / 180;
+
+/** A row of the hand as an arc: how far apart, how much they lean, and the room that takes at the sides and below. */
+function arc(count: number, card: number, width: number, up = 0) {
+    const lean = count > 1 ? Math.min(ARC.lean, ARC.most * 2 / (count - 1)) : 0, off = (count - 1) / 2, most = rad(off * lean + TILT.hand);
+    const side = GAP + Math.max(0, (card * Math.cos(most) + card * TALL * Math.sin(most) - card) / 2) + up * Math.sin(most);
+    const step = count > 1 ? Math.min(card + 6, (width - side * 2 - card) / (count - 1)) : 0;
+    // as on a circle, not too deep on a wide screen
+    const deep = off * step * Math.tan(most / 2), flat = Math.min(1, ARC.sink * card / Math.max(1, deep));
+    const corner = Math.max(0, (card * TALL * Math.cos(most) + card * Math.sin(most) - card * TALL) / 2);
+    return { step, lean, below: deep * flat + corner, sink: (at: number) => Math.abs(at) * step * Math.tan(rad(Math.abs(at) * lean) / 2) * flat };
+}
+
+/** The same cards next to each other, or null when the hand isn't sorted. */
+function columns(ids: string[], hand: PileView) {
+    const faces = new Map(hand.cards.map(one => [one.id, one.face])), all: string[][] = [], seen = new Set<string>();
+    let before = "";
+    for (const id of ids)
+    {
+        const face = faces.get(id);
+        if (!face) return null;
+        const rank = rankOf(face);
+        if (rank === before) all[all.length - 1].push(id);
+        else if (seen.has(rank)) return null;
+        else all.push([id]);
+        seen.add(before = rank);
+    }
+    return all;
+}
+
 /**
  * Where everything lies: the table's rows, my piles under them, my hand at the bottom. Cards are as big
  * as fits. Other players' piles aren't on it (see the peek).
@@ -32,7 +64,8 @@ const DOWN = { closed: .14, open: .42 };
 export function layout(view: View, width: number, height: number, order: (pile: PileView) => string[]): Layout {
     const { preset } = view;
     const def = (pile: PileView) => preset.piles.find(other => other.id === pile.def)!;
-    const table = view.piles.filter(pile => !pile.owner);
+    // what's gone is out of the game, nobody needs to see it
+    const table = view.piles.filter(pile => !pile.owner && !(view.strict && pile.id === preset.rules?.burnt));
     const mine = view.piles.filter(pile => pile.owner === view.me);
     const rows = [...new Set(table.map(pile => def(pile).row ?? 0))].sort((a, b) => a - b).map(row => table.filter(pile => (def(pile).row ?? 0) === row));
     const front = mine.filter(pile => def(pile).layout !== "hand");
@@ -41,8 +74,21 @@ export function layout(view: View, width: number, height: number, order: (pile: 
 
     const piles = new Map<string, Box>(), cards = new Map<string, Spot>();
     const heights = (card: number) => rows.map(row => LABEL + card * TALL + (row.some(pile => def(pile).layout === "down") ? card * 2.6 : 0));
-    const handRows = (card: number) => hand ? Math.max(1, Math.ceil((hand.count - 1) * SHOWING / Math.max(1, width - GAP * 2 - card))) : 0;
-    const handHeight = (card: number) => hand ? card * TALL + (handRows(card) - 1) * card * .75 + GAP * 2 : 0;
+    const ids = hand ? order(hand) : [], same = hand ? columns(ids, hand) : null;
+    /** The hand's rows of columns: side by side when that fits, else the same cards behind each other, else more rows. */
+    const held = (card: number): string[][][] => {
+        const count = Math.max(1, Math.ceil((ids.length - 1) * SHOWING / Math.max(1, width - GAP * 4 - card)));
+        if (count > 1 && same) return [same];
+        const per = Math.ceil(ids.length / count) || 1;
+        return Array.from({ length: count }, (_, row) => ids.slice(row * per, (row + 1) * per).map(id => [id]));
+    };
+    const rise = (column: string[], card: number) => column.length > 1 ? Math.min(RISE.step, RISE.most / (column.length - 1)) * card : 0;
+    const handSize = (card: number) => {
+        const rows = held(card);
+        const up = Math.max(0, ...rows[0].map(column => rise(column, card) * (column.length - 1)));
+        return { rows, up, h: up + card * TALL + (rows.length - 1) * card * .75 + Math.max(...rows.map(row => arc(row.length, card, width, up).below)) };
+    };
+    const handHeight = (card: number) => hand ? handSize(card).h + GAP * 2 : 0;
     const tall = (card: number) => heights(card).reduce((sum, h) => sum + h + GAP, GAP) + handHeight(card);
 
     const widest = Math.max(1, ...rows.map(row => row.length));
@@ -95,19 +141,24 @@ export function layout(view: View, width: number, height: number, order: (pile: 
 
     if (hand)
     {
-        const count = handRows(card), ids = order(hand), per = Math.ceil(ids.length / count) || 1;
-        const h = card * TALL + (count - 1) * card * .75, top = height - h - GAP;
+        const { rows, up, h } = handSize(card), top = height - h - GAP;
         piles.set(hand.id, { x: GAP, y: top, w: width - GAP * 2, h });
-        ids.forEach((id, n) => {
-            const row = Math.floor(n / per), inRow = Math.min(per, ids.length - row * per);
-            const step = inRow > 1 ? Math.min(card + 6, (width - GAP * 2 - card) / (inRow - 1)) : 0;
-            const start = (width - card - step * (inRow - 1)) / 2;
-            const off = n % per - (inRow - 1) / 2, lean = Math.min(ARC.lean, ARC.most * 2 / Math.max(1, inRow - 1));
-            cards.set(id, {
-                x: start + step * (n % per),
-                y: top + row * card * .75 + off * off * lean * ARC.sink * card * .25,
-                z: 1000 + n,
-                r: off * lean + tilt(id, "", TILT.hand),
+        let n = 0;
+        rows.forEach((row, at) => {
+            const { step, lean, sink } = arc(row.length, card, width, up), start = (width - card - step * (row.length - 1)) / 2;
+            row.forEach((column, nth) => {
+                const off = nth - (row.length - 1) / 2, r = off * lean, by = rise(column, card);
+                column.forEach((id, i) => {
+                    // the ones behind stick out along the way the column leans
+                    const back = (column.length - 1 - i) * by;
+                    cards.set(id, {
+                        x: start + step * nth + Math.sin(rad(r)) * back,
+                        y: top + up + at * card * .75 + sink(off) - Math.cos(rad(r)) * back,
+                        z: 1000 + n++,
+                        r: r + tilt(id, "", TILT.hand),
+                        tight: nth < row.length - 1 && step < card * .65,
+                    });
+                });
             });
         });
     }

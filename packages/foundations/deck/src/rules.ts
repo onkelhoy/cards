@@ -22,6 +22,7 @@ export function stuck(rules: Rules, mine: { face?: Face }[], draw: number, play:
 export function playable(view: View, face: Face): boolean {
     const rules = view.preset.rules;
     if (!rules || !view.strict || view.phase !== "play") return true;
+    if (view.tried === view.me) return false;
     if (view.turn !== view.me) return view.last?.seat === view.me && view.last.rank === rankOf(face);
     const top = topOf(view.piles.find(pile => pile.id === rules.play)! as Pile);
     return fits(rules, top?.face, face);
@@ -50,9 +51,11 @@ export function referee(state: State, me: string, action: Action) {
     const pickup = (text: string) => {
         put(state, [...play.cards], hand);
         state.last = null;
+        state.tried = null;
         state.turn = nextSeat(state, me);
         say(state, text);
     };
+    const free = () => { if (state.tried === me) refuse("That didn't fit, take the pile"); };
     /** The cards lie on the pile now: does it go away, who's next, is someone done? */
     const played = (cards: Card[]) => {
         const rank = rankOf(cards[0].face);
@@ -95,11 +98,13 @@ export function referee(state: State, me: string, action: Action) {
     {
         myTurn();
         if (!play.cards.length) refuse("There's no pile to pick up");
+        if (draw.cards.length && state.tried !== me) refuse("Guess first: put the top card of the draw pile on the pile");
         return pickup(`${seatName(state, me)} picked up the pile`);
     }
     if (action.type === "guess")
     {
         myTurn();
+        free();
         const card = topOf(draw) ?? refuse("Nothing left to guess with");
         return attempt(card);
     }
@@ -120,14 +125,21 @@ export function referee(state: State, me: string, action: Action) {
     if (picked.some(({ pile }) => pile === draw))
     {
         if (state.phase === "over") refuse("This round is over");
-        if (action.to !== hand.id) refuse("What you draw goes in your hand");
-        if (!short()) refuse(`You have ${rules.hold} already`);
+        free();
+        if (action.to !== hand.id && (action.to !== play.id || state.phase !== "play")) refuse("What you draw goes in your hand");
         if (cards.length > 1 || cards[0] !== topOf(draw)) refuse("One at a time, from the top");
+        if (action.to === play.id)
+        {
+            myTurn();
+            return attempt(cards[0]);
+        }
+        if (!short()) refuse(`You have ${rules.hold} already, put it on the pile to guess`);
         return put(state, cards, hand);
     }
     if (state.phase === "setup") return arrange();
     if (action.to !== rules.play) refuse("Cards go on the pile");
     if (state.phase !== "play") myTurn();
+    free();
     if (picked.some(({ pile }) => pile !== hand && !slots.includes(pile))) refuse("That's not yours");
 
     // the hand first, then what lies face up in front, then the hidden ones
@@ -157,14 +169,15 @@ export function referee(state: State, me: string, action: Action) {
     put(state, cards, play);
     played(cards);
 
-    /** A card nobody has seen: it fits, or the pile is yours. */
+    /** A card nobody has seen. Doesn't it fit, then it stays there for all to see until I take the pile. */
     function attempt(card: Card) {
         const exit = exits([card]);
         const ok = fits(rules, topOf(play)?.face, card.face) && !exit;
         put(state, [card], play);
         if (ok) return played([card]);
-        if (exit) return pickup(`${seatName(state, me)} can't go out on ${rankOf(card.face)} and picked it up`);
-        pickup(`${seatName(state, me)} tried a ${rankOf(card.face)} and picked up the pile`);
+        state.last = null;
+        state.tried = me;
+        say(state, `${seatName(state, me)} ${exit ? `can't go out on ${rankOf(card.face)}` : `tried ${rankOf(card.face)}, it doesn't fit`}`);
     }
 
     /**
@@ -189,11 +202,20 @@ export function referee(state: State, me: string, action: Action) {
     }
 }
 
+const countOf = (view: View, id: string) => view.piles.find(pile => pile.id === id)?.count ?? 0;
+const mayAct = (view: View) => !!view.preset.rules && view.strict && view.phase === "play" && view.turn === view.me;
+
+/** I can put the top card of the draw pile on the pile, unseen. */
+export const canGuess = (view: View) => mayAct(view) && view.tried !== view.me && countOf(view, view.preset.rules!.draw) > 0;
+
+/** I can take the pile: always, but while there are cards to draw only after a guess that didn't fit. */
+export const canTake = (view: View) => mayAct(view) && countOf(view, view.preset.rules!.play) > 0 && (view.tried === view.me || !countOf(view, view.preset.rules!.draw));
+
 /** Too few in hand while there are cards to draw: I can take one. */
 export function canDraw(view: View) {
     const { rules } = view.preset;
-    if (!rules || !view.strict || (view.phase !== "play" && view.phase !== "setup")) return false;
-    const count = (id: string) => view.piles.find(pile => pile.id === id)?.count ?? 0;
+    if (!rules || !view.strict || view.tried === view.me || (view.phase !== "play" && view.phase !== "setup")) return false;
+    const count = (id: string) => countOf(view, id);
     const me = view.seats.find(seat => seat.id === view.me);
     return !!me?.dealt && !me.out && count(rules.draw) > 0 && count(pileId(rules.hand, view.me)) < rules.hold;
 }

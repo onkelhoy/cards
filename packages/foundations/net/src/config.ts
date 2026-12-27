@@ -1,7 +1,7 @@
 /** The one network the signal server sees: the lobby everyone meets in, tables are found through it. */
 export const APP = "papit-cards";
 /** Goes up when an older page can't play with a newer one. */
-export const VERSION = 2;
+export const VERSION = 3;
 /** Same free signal server as arrow-warfare and polywar (sleeps when idle: status `waking` while it boots). */
 export const DEFAULT_SIGNAL = "wss://render-webrtc-signal-server.onrender.com";
 /** `npm start` runs a local signal server here. */

@@ -210,6 +210,15 @@ cd-card.drag {
     will-change: translate, rotate;
 }
 
+/* seen for a moment, then gone with the pile */
+cd-card.burnt {
+    pointer-events: none;
+}
+
+cd-card.burnt.gone {
+    scale: .5;
+}
+
 cd-card.gone {
     transition: translate .4s ease-in-out, rotate .4s, scale .4s ease-in, opacity .15s .27s;
     opacity: 0;

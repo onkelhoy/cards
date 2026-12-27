@@ -45,6 +45,37 @@
     background-position: 0 100%;
 }
 
+/* the pixel deck has its number in the middle only: a small one under the suit, cut out of the same picture */
+.index {
+    --size: calc(var(--cd-card, 64px) * .75);
+    position: absolute;
+    inset-inline-start: 7%;
+    inset-block-start: 28%;
+    inline-size: calc(var(--size) * 6 / 20);
+    block-size: calc(var(--size) * 11 / 20);
+    background-image: var(--cd-skin);
+    background-size: calc(var(--size) * 13) calc(var(--size) * 7);
+    background-position: calc(var(--size) * -1 * (var(--col) + 7 / 20)) calc(var(--size) * -1 * (var(--row) * 1.4 + 9 / 20));
+    image-rendering: pixelated;
+    opacity: 0;
+    transition: opacity .2s;
+}
+
+/* and the big one goes: half covered it reads as another number */
+.index::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: calc(var(--cd-card, 64px) * .26);
+    inset-block-start: calc(var(--cd-card, 64px) * .03);
+    inline-size: calc(var(--cd-card, 64px) * .36);
+    block-size: calc(var(--cd-card, 64px) * .62);
+    background: #f2d6c5;
+}
+
+:host([tight]) .index {
+    opacity: 1;
+}
+
 /* two shadows that fade over each other: cheaper than animating one */
 .inner::before,
 .inner::after {

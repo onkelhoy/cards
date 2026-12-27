@@ -1,5 +1,5 @@
 import { CustomElement } from "@papit/web-component";
-import { canDraw, hasGoals, nameOf, nextPlace, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
+import { canDraw, canGuess, canTake, hasGoals, nameOf, nextPlace, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
 import "@cards/card";
 import { DECKS, deckName, nextDeck, setDeck, type Card } from "@cards/card";
 import "@cards/share";
@@ -41,8 +41,13 @@ const SPREAD = 16;
 const LEAN_MOST = 14;
 /** Between cards on their way at the same time. */
 const STAGGER = 28;
+/** However many there are, the last one leaves within this. */
+const STAGGER_MOST = 400;
+const stagger = (nth: number) => Math.round(STAGGER_MOST * (1 - Math.exp(-nth * STAGGER / STAGGER_MOST)));
 /** A card put down waits this long there for the host's answer. */
 const HOLD_MS = 900;
+/** How long a pile that goes away stays to be seen. */
+const BURN_MS = 1100;
 
 /**
  * The table. Set `view` (and `invite`), it shows it and says what the player wants.
@@ -219,6 +224,13 @@ export class Table extends CustomElement {
         this.act({ type: "move", from: rules.draw, to: pileId(rules.hand, this._view!.me) });
     };
 
+    private guessing(pile: PileView) { return pile.id === this.rules?.draw && canGuess(this._view!); }
+    private taking(pile: PileView) { return pile.id === this.rules?.play && canTake(this._view!); }
+    private take = () => {
+        buzz(8);
+        this.act({ type: "pickup" });
+    };
+
     /** What I can still add to the cards I just played, until the next one plays. */
     private more(): string[] {
         const view = this._view!, { rules } = this;
@@ -232,7 +244,7 @@ export class Table extends CustomElement {
     }
 
     private mine(pile: PileView) {
-        return pile.owner === this._view?.me || this.drawing(pile) || (!pile.owner && !this.rules && this.def(pile).take !== "owner");
+        return pile.owner === this._view?.me || this.drawing(pile) || this.guessing(pile) || this.taking(pile) || (!pile.owner && !this.rules && this.def(pile).take !== "owner");
     }
 
     // ------------------------------------------------------------------ showing it
@@ -251,7 +263,7 @@ export class Table extends CustomElement {
         if (!note.classList.contains("nope"))
         {
             const group = this.drag?.on ? undefined : this.drag?.group;
-            note.textContent = group ? `${group.ids.length - group.first} of ${group.ids.length}. Slide for more or fewer` : this.myTurn ? `Your turn. ${view.note.text}` : view.note.text;
+            note.textContent = group ? `${group.ids.length - group.first} of ${group.ids.length}. Slide for more or fewer` : view.tried === view.me && this.myTurn ? "That doesn't fit. Drag the pile to your hand" : this.myTurn ? `Your turn. ${view.note.text}` : view.note.text;
             note.classList.toggle("mine", this.myTurn);
         }
 
@@ -377,7 +389,7 @@ export class Table extends CustomElement {
                 this.piles.set(id, element);
             }
             const hand = this.def(pile).layout === "hand";
-            element.className = `pile${hand ? " hand" : ""}${this.def(pile).goal ? " goal" : ""}${this.drawing(pile) ? " take" : ""}`;
+            element.className = `pile${hand ? " hand" : ""}${this.def(pile).goal ? " goal" : ""}${this.drawing(pile) || (this.taking(pile) && view.tried) ? " take" : ""}`;
             Object.assign(element.style, { translate: `${box.x}px ${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
             const label = !pile.owner && this.def(pile).layout !== "down" && (name || pile.count > 1) ? `${name} ${pile.count || ""}`.trim() : pile.owner ? name : "";
             element.firstElementChild!.textContent = label;
@@ -390,6 +402,9 @@ export class Table extends CustomElement {
         const changed = new Map(view.piles.map(pile => [pile.id, pile.count - (this.counts.get(pile.id) ?? pile.count)]));
         this.counts = new Map(view.piles.map(pile => [pile.id, pile.count]));
         const less = view.piles.filter(pile => changed.get(pile.id)! < 0), more = view.piles.filter(pile => changed.get(pile.id)! > 0);
+
+        const burnt = more.find(pile => pile.id === this.rules?.burnt);
+        if (burnt) this.burn(burnt, changed.get(burnt.id)!, less, board);
 
         for (const [id, element] of this.cards)
         {
@@ -429,9 +444,10 @@ export class Table extends CustomElement {
                 else if (place) Object.assign(element.style, { translate: `${place.x}px ${place.y}px`, scale: String(place.scale) });
                 void element.offsetWidth;
             }
-            element.show(card.face, card.up || (own && !!card.face));
+            element.show(card.face, (card.up && pile.id !== view.preset.rules?.burnt) || (own && !!card.face));
             const picked = this.picked.has(card.id);
             element.classList.toggle("picked", picked);
+            element.toggleAttribute("tight", !!spot.tight);
             element.classList.toggle("mine", this.mine(pile));
             element.classList.toggle("dim", hand && !!this.rules && view.phase === "play" && !!card.face && !playable(view, card.face));
             element.setAttribute("role", "button");
@@ -451,16 +467,48 @@ export class Table extends CustomElement {
             const translate = `${spot.x}px ${spot.y - raise}px`;
             if (element.style.translate !== translate && (fresh || element.dataset.pile !== pile.id))
             {
-                element.style.transitionDelay = `${moving++ * STAGGER}ms`;
+                element.style.transitionDelay = `${stagger(moving++)}ms`;
                 // over the others while it travels
                 element.style.zIndex = String(3000 + spot.z);
                 const land = element;
-                setTimeout(() => { land.style.transitionDelay = ""; if (!land.classList.contains("drag")) land.style.zIndex = String(spot.z); }, 260 + moving * STAGGER);
+                setTimeout(() => { land.style.transitionDelay = ""; if (!land.classList.contains("drag")) land.style.zIndex = String(this.spots?.cards.get(card.id)?.z ?? spot.z); }, 260 + stagger(moving));
             }
             else if (!element.style.transitionDelay) element.style.zIndex = String(spot.z);
             element.dataset.pile = pile.id;
             Object.assign(element.style, { translate, rotate: `${spot.r.toFixed(2)}deg`, scale: "" });
         }
+    }
+
+    /** The pile goes away: first everyone gets to see what was played on it. */
+    private burn(pile: PileView, count: number, less: PileView[], board: HTMLElement) {
+        const box = this.spots!.piles.get(this.rules!.play);
+        // someone who left: their cards go face down
+        const cards = pile.cards.slice(-count).filter(card => card.up);
+        if (!box || !cards.length) return;
+        const from = less.find(other => other.owner && other.owner !== this._view!.me) ?? less.find(other => other.id === this.rules!.draw);
+        cards.forEach((card, n) => {
+            let element = this.cards.get(card.id);
+            if (!element)
+            {
+                element = document.createElement("cd-card") as Card;
+                element.dataset.card = card.id;
+                board.append(element);
+                const place = from && this.place(from, board);
+                Object.assign(element.style, place ? { translate: `${place.x}px ${place.y}px`, scale: String(place.scale) } : { translate: `${box.x}px ${box.y}px` });
+                void element.offsetWidth;
+            }
+            this.cards.delete(card.id);
+            this.held.delete(card.id);
+            element.classList.remove("drag", "picked", "more", "dim", "press");
+            element.classList.add("burnt");
+            element.toggleAttribute("lifted", false);
+            element.show(card.face, true);
+            element.tabIndex = -1;
+            const left = (cards.length - 1 - n) * this.spots!.card * .16;
+            Object.assign(element.style, { translate: `${box.x - left}px ${box.y}px`, rotate: "0deg", scale: "", transitionDelay: "", zIndex: String(3000 + n) });
+            const burning = element;
+            setTimeout(() => this.gone(burning), BURN_MS);
+        });
     }
 
     /** Where a pile is on the board: someone else's is at their name. */
@@ -523,8 +571,8 @@ export class Table extends CustomElement {
                 const more = this.more();
                 if (more.length) buttons.push([`Add ${more.map(id => this.rank(id)).join(" ")}`, () => { this.picked = new Set(more); this.send(rules.play); }, true]);
                 else if (picked.length) buttons.push([picked.length > 1 ? `Play ${picked.length}` : "Play", () => this.send(rules.play), true]);
-                if (this.myTurn && draw?.count) buttons.push(["Guess", () => this.act({ type: "guess" })]);
-                if (this.myTurn && pile?.count) buttons.push(["Take the pile", () => this.act({ type: "pickup" })]);
+                if (canGuess(view)) buttons.push(["Guess", () => this.act({ type: "guess" })]);
+                if (canTake(view)) buttons.push(["Take the pile", this.take, !!view.tried]);
                 const mine = view.piles.filter(other => other.owner === view.me).flatMap(other => other.cards);
                 if (this.myTurn && stuck(rules, mine, draw?.count ?? 0, pile?.count ?? 0)) buttons.push(["Pass", () => this.act({ type: "pass" }), true]);
             }
@@ -632,17 +680,21 @@ export class Table extends CustomElement {
         const cards = [...this.picked].sort((a, b) => order.indexOf(a) - order.indexOf(b));
         this.picked.clear();
         if (!cards.length) return this.paint();
+        const taking = this.holder(cards[0])?.id === this.rules?.play;
+        // the pile only goes to me
+        if (taking && this.pile(to)?.owner !== this._view!.me) return this.paint();
         for (const id of cards) this.held.add(id);
         clearTimeout(this.heldTimer);
         this.heldTimer = setTimeout(() => { this.held.clear(); this.paint(); }, HOLD_MS);
         buzz(8);
-        this.act({ type: "move", cards, to });
+        this.act(taking ? { type: "pickup" } : { type: "move", cards, to });
         this.paint();
     }
 
     /** The cards that come along: with rules the whole group in front, in a column everything on top. */
     private along(id: string, pile: PileView): string[] {
         const at = pile.cards.findIndex(card => card.id === id), card = pile.cards[at];
+        if (pile.id === this.rules?.draw) return pile.cards.slice(-1).map(other => other.id);
         if (this.def(pile).layout === "down" && card.up) return pile.cards.slice(at).map(other => other.id);
         if (this.rules && this.def(pile).layout !== "hand" && card.up)
         {
@@ -662,6 +714,7 @@ export class Table extends CustomElement {
         this.tapped = { id, at: performance.now() };
 
         if (this.drawing(pile)) return this.draw();
+        if (this.guessing(pile) || this.taking(pile)) return this.tapPile(pile.id);
 
         if (twice && rules && view.phase === "play" && this.mine(pile))
         {
@@ -712,9 +765,10 @@ export class Table extends CustomElement {
         const pile = this.pile(id), view = this._view;
         if (!pile || !view) return;
         if (this.drawing(pile)) return this.draw();
+        if (this.guessing(pile)) return this.nope("Drag it onto the pile to guess");
+        if (this.taking(pile) && view.tried) return this.take();
         if (this.picked.size) return this.send(id);
         const tap = this.def(pile).tap;
-        // with rules the draw pile deals itself, and guessing has its own button
         if (!tap || this.rules) return;
         const own = view.preset.piles.find(def => def.id === tap.to)?.owner === "player";
         const to = own ? pileId(tap.to, view.me) : tap.to;

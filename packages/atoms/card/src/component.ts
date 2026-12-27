@@ -15,6 +15,7 @@ const SUITS = ["C", "S", "D", "H"];
  * `assets/images/deck-wide.png`: 13 x 5 cells).
  *
  * @element cd-card
+ * @attr tight: the next card covers most of it, its number moves to the corner that still shows
  * @method show (face, up): the front stays as it was while an unknown card turns over
  */
 export class Card extends CustomElement {
@@ -62,6 +63,11 @@ export class Card extends CustomElement {
         front.textContent = joker ? "★" : "";
         if (!face || joker || drawn) return void (front.style.backgroundPosition = "");
         const col = RANKS.indexOf(face.slice(1)), row = SUITS.indexOf(face[0]);
+        front.style.setProperty("--col", String(col));
+        front.style.setProperty("--row", String(row));
+        const index = document.createElement("i");
+        index.className = "index";
+        front.append(index);
         front.style.backgroundPosition = `${col / 12 * 100}% ${row / 4 * 100}%`;
     }
 

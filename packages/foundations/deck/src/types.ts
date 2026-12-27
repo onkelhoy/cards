@@ -106,6 +106,8 @@ export type State = {
     piles: Pile[];
     /** Who played last and what: until the next one plays they can add more of the same. */
     last: { seat: string; rank: string } | null;
+    /** Whose card didn't fit: it lies on the pile, and all they can do is take that. */
+    tried?: string | null;
     /** Who got rid of their cards, in order. */
     out: string[];
     note: { n: number; text: string };
@@ -138,7 +140,7 @@ export type PileView = { id: string; def: string; owner: string | null; count: n
 export type SeatView = Omit<Seat, "key" | "peer"> & { out: number };
 
 /** What one player gets to know. */
-export type View = Pick<State, "rev" | "preset" | "decks" | "strict" | "phase" | "turn" | "last" | "note"> & {
+export type View = Pick<State, "rev" | "preset" | "decks" | "strict" | "phase" | "turn" | "last" | "tried" | "note"> & {
     me: string;
     host: string;
     /** How long it's been played (ms). It stands still when it's over. */
