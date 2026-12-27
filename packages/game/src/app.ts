@@ -6,6 +6,8 @@ import "@cards/lobby";
 import type { Lobby } from "@cards/lobby";
 import "@cards/editor";
 import type { Editor } from "@cards/editor";
+import "@cards/talk";
+import type { Talk } from "@cards/talk";
 import "@cards/table";
 import type { Table } from "@cards/table";
 
@@ -23,6 +25,10 @@ export async function startApp(root: HTMLElement = document.body) {
     const home = document.createElement("cd-home") as Home, table = document.createElement("cd-table") as Table;
     const lobby = document.createElement("cd-lobby") as Lobby;
     const editor = document.createElement("cd-editor") as Editor;
+    const talk = document.createElement("cd-talk") as Talk;
+    talk.slot = "talk";
+    talk.hidden = true;
+    table.append(talk);
     const busy = document.createElement("div"), text = document.createElement("span"), stop = document.createElement("button");
     busy.className = "busy";
     busy.setAttribute("role", "status");
@@ -72,6 +78,7 @@ export async function startApp(root: HTMLElement = document.body) {
                 timed = over;
             }
             lobby.view = table.view = view;
+            talk.hidden = view.seats.length < 2;
             // someone joining doesn't take me out of the game I'm making
             if (view.phase !== "wait" || editor.hidden) show(view.phase === "wait" ? lobby : table);
             if (view.phase !== "wait" && view.me !== view.host && view.preset !== kept)
@@ -82,6 +89,10 @@ export async function startApp(root: HTMLElement = document.body) {
             }
             wait(null);
             awake();
+        });
+        mine.on("talk", now => {
+            if (mine !== session) return;
+            Object.assign(talk, now);
         });
         mine.on("nope", why => {
             lobby.error = why;
@@ -150,6 +161,9 @@ export async function startApp(root: HTMLElement = document.body) {
         pick(null);
     });
     editor.addEventListener("cancel", () => show(lobby));
+    talk.addEventListener("mic", event => void session?.talk.setMic((event as CustomEvent<boolean>).detail));
+    talk.addEventListener("sound", event => session?.talk.setSound((event as CustomEvent<boolean>).detail));
+    talk.addEventListener("say", event => session?.talk.say((event as CustomEvent<string>).detail));
     for (const screen of [lobby, table])
     {
         screen.addEventListener("act", event => session?.act((event as CustomEvent<Action>).detail));

@@ -1,0 +1,170 @@
+:host {
+    position: relative;
+    display: flex;
+    gap: 6px;
+    color: white;
+}
+
+:host([hidden]),
+.none {
+    display: none !important;
+}
+
+button {
+    position: relative;
+    inline-size: 44px;
+    min-block-size: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: rgb(0 0 0 / .3);
+    color: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: scale .12s ease-out, background .2s;
+}
+
+button:active {
+    scale: .94;
+}
+
+button:focus-visible {
+    outline: 3px solid #ffd75e;
+    outline-offset: 2px;
+}
+
+i {
+    display: grid;
+    place-items: center;
+}
+
+svg {
+    inline-size: 24px;
+    block-size: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* off: crossed out and faint */
+.off,
+.chat .off {
+    display: none;
+}
+
+[aria-pressed="false"] svg {
+    opacity: .65;
+}
+
+[aria-pressed="false"] .off {
+    display: inline;
+}
+
+[aria-pressed="true"] {
+    background: white;
+    color: #1f5c3f;
+}
+
+/* someone talks and I don't hear it */
+.call {
+    box-shadow: 0 0 0 2px #ffd75e;
+}
+
+.count {
+    position: absolute;
+    inset: -4px -4px auto auto;
+    min-inline-size: 20px;
+    padding-inline: 4px;
+    box-sizing: border-box;
+    border-radius: 10px;
+    background: #ffd75e;
+    color: #111;
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.toasts {
+    position: absolute;
+    inset: calc(100% + 6px) 0 auto auto;
+    z-index: 5;
+    display: grid;
+    gap: 6px;
+    justify-items: end;
+    inline-size: min(70vw, 20rem);
+    pointer-events: none;
+}
+
+.toast {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: white;
+    color: #111;
+    font-size: 15px;
+    overflow-wrap: anywhere;
+    box-shadow: 0 4px 14px rgb(0 0 0 / .3);
+}
+
+.toast.quiet {
+    padding: 4px 10px;
+    background: rgb(0 0 0 / .55);
+    color: white;
+    font-size: 13px;
+    box-shadow: none;
+}
+
+.chatting {
+    display: grid;
+    gap: 12px;
+    inline-size: min(76vw, 24rem);
+    color: #111;
+}
+
+ol {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    block-size: min(45dvh, 22rem);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+li {
+    justify-self: start;
+    max-inline-size: 85%;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: #eee;
+    overflow-wrap: anywhere;
+}
+
+li b {
+    display: block;
+    font-size: 12px;
+    opacity: .7;
+}
+
+li.mine {
+    justify-self: end;
+    background: #dcefe4;
+}
+
+.write {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.write pap-input {
+    flex: 1;
+    min-inline-size: 0;
+    font-size: 16px;
+}
+
+.write pap-button {
+    min-block-size: 44px;
+}

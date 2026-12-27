@@ -33,10 +33,10 @@ button {
 
 header {
     display: flex;
+    flex-wrap: wrap;
     align-items: stretch;
     gap: 6px;
     padding: 6px;
-    overflow-x: auto;
 }
 
 .menu {
@@ -44,12 +44,26 @@ header {
     min-block-size: 44px;
     border-radius: 8px;
     background: rgb(0 0 0 / .3);
-    font-size: 20px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+}
+
+.menu svg {
+    inline-size: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
 }
 
 .seats {
     display: flex;
+    flex: 1;
     gap: 6px;
+    min-inline-size: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
 }
 
 .seat {
@@ -297,6 +311,38 @@ cd-card.gone {
     align-self: center;
     font-size: 18px;
     font-variant-numeric: tabular-nums;
+}
+
+header .note {
+    flex: 1 0 100%;
+    order: 1;
+}
+
+/* the message fits between the buttons, so everyone's cards get the whole width */
+@media (max-width: 700px) {
+    header .note {
+        flex: 1;
+        order: 0;
+        align-self: center;
+        padding: 0;
+        font-size: 15px;
+        line-height: 1.25;
+        text-wrap: balance;
+    }
+
+    .seats {
+        flex: 1 0 100%;
+        order: 1;
+    }
+
+    .menu {
+        order: -1;
+    }
+
+    .clock,
+    slot[name="talk"] {
+        order: 0;
+    }
 }
 
 /* I can draw */

@@ -44,7 +44,8 @@
     "@cards/home": "*",
     "@cards/table": "*",
     "@cards/lobby": "*",
-    "@cards/editor": "*"
+    "@cards/editor": "*",
+    "@cards/talk": "*"
   },
   "devDependencies": {
     "typescript": "5.9.3"

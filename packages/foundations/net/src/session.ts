@@ -3,6 +3,7 @@ import { GameNetwork, parseInvite, withoutInvite, type EndReason, type Game, typ
 
 import { APP, signalUrl, TIMING } from "./config";
 import { loadTable, myKey, saveTable } from "./store";
+import { MEDIA, Talk, type Talking } from "./talk";
 
 export type SessionEvents = {
     /** What I see of the table changed. */
@@ -11,6 +12,8 @@ export type SessionEvents = {
     nope: string;
     /** The lobby, or a game being found again. */
     status: LobbyStatus | "reconnecting";
+    /** Microphone, sound, who talks, and the chat. */
+    talk: Talking;
     /** I'm away from the table, `null` when I left myself. */
     end: EndReason | null;
 };
@@ -34,6 +37,8 @@ const BACKUP_WAIT = 2500;
 export class Session {
     view: View | null = null;
     game: Game | null = null;
+
+    readonly talk = new Talk(now => this.emit("talk", now), why => this.emit("nope", why));
 
     private network: GameNetwork | null = null;
     private state: State | null = null;
@@ -85,7 +90,7 @@ export class Session {
         {
             try
             {
-                const game = await network.createGame({ name: `${this.name}'s table`, ownership: "shared", max: 8 });
+                const game = await network.createGame({ name: `${this.name}'s table`, ownership: "shared", max: 8, media: MEDIA });
                 if (this.network !== network) return;
                 this.enter(game);
                 if (this.state) this.hold(this.state);
@@ -133,6 +138,7 @@ export class Session {
     cancel() { this.leave(); }
 
     leave() {
+        this.talk.close();
         clearInterval(this.asking);
         saveTable(null);
         this.mark(false);
@@ -179,6 +185,7 @@ export class Session {
         this.game = game;
         this.mark(true);
         this.emit("status", "ready");
+        this.talk.attach(game);
 
         game.onMessage("sit", (data, from) => {
             if (!this.hosting || !this.state || typeof data?.key !== "string") return;
@@ -239,6 +246,7 @@ export class Session {
     }
 
     private leaveQuietly(reason: EndReason) {
+        this.talk.close();
         clearInterval(this.asking);
         saveTable(null);
         this.mark(false);

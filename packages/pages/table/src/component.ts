@@ -139,11 +139,12 @@ export class Table extends CustomElement {
     render() {
         return `
             <header>
-                <button class="menu" aria-label="Menu">≡</button>
+                <button class="menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
                 <div class="seats"></div>
+                <p class="note" role="status"></p>
                 <span class="clock" aria-hidden="true" hidden></span>
+                <slot name="talk"></slot>
             </header>
-            <p class="note" role="status"></p>
             <div class="board">
             </div>
             <div class="win" hidden></div>
@@ -486,7 +487,7 @@ export class Table extends CustomElement {
             button.dataset.seat = seat.id;
             const state = !seat.here ? " (away)" : seat.out ? " ✓ out" : view.phase === "setup" && seat.ready ? " ✓" : "";
             const line = document.createElement("small");
-            line.textContent = [hand ? `✋${hand.count}` : "", front.join(" ")].filter(Boolean).join("  ");
+            line.textContent = [hand ? `✋ ${hand.count}` : "", front.join(" ")].filter(Boolean).join(" • ");
             button.append((me ? "You" : seat.name) + state, line);
             if (!me) button.addEventListener("click", () => this.picked.size ? this.give(seat.id) : this.peek(seat.id));
             return button;
