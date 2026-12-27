@@ -17,12 +17,20 @@ type Drag = {
     /** Where the finger went down, and is. */
     x: number; y: number; dx: number; dy: number;
     on: boolean;
+    /** The one under the finger, and the pile it's from. */
+    lead: string; home: string;
+    /** Where every card lay. */
+    lay: Layout["cards"];
+    /** The same cards of mine lying there: I take them all, or just this one and the others one by one. */
+    all: string[];
+    single: boolean;
+    /** Been away from its pile. */
+    left: boolean;
     /** Where each card is now: they follow the finger, the ones behind a little later. */
-    at: { x: number; y: number; r: number }[];
-    /** Choosing how many of a group: these cards, from the one at `first` up to the top. */
-    group?: { ids: string[]; first: number; start: number; slid: boolean };
-    /** Where the first one lay. */
-    from?: { x: number; y: number };
+    at: Map<string, { x: number; y: number; r: number }>;
+    /** The one I'm over, about to come along. */
+    over?: string;
+    timer?: ReturnType<typeof setTimeout>;
     /** Moving it in my hand: how it was, how the others lie without it, and how it would be now. */
     before?: string[]; rest?: Layout["cards"]; order?: string[];
 };
@@ -34,8 +42,8 @@ const time = (ms: number) => {
 };
 
 const DRAG_FROM = 8;
-/** Sliding over a group: this far for one card more or less, and this far away takes them along. */
-const SLIDE = 22, PULL = 30;
+/** Holding still this long takes one instead of all, and this long over another takes that too. */
+const ONE_MS = 380, MORE_MS = 110;
 const DOUBLE_MS = 350;
 const NOPE_MS = 2500;
 /** How much of the way to the finger a card goes each frame, and how much less each one behind it. */
@@ -56,7 +64,8 @@ const BURN_MS = 1100;
 /**
  * The table. Set `view` (and `invite`), it shows it and says what the player wants.
  *
- * Tap cards to pick them up and a pile to put them there, or drag them, or double tap to play.
+ * Tap cards to pick them up and a pile to put them there, or drag them, or double tap to play. Of several the
+ * same a tap takes one, a drag or double tap all. Hold still (or bring them back) for one, go over the others for more.
  * Cards keep their element between views, so they glide from pile to pile.
  *
  * @element cd-table
@@ -228,14 +237,14 @@ export class Table extends CustomElement {
         const board = this.$(".board"), before = drag.before ??= this.order(hand);
         const rest = before.filter(id => !drag.ids.includes(id));
         const spots = drag.rest ??= layout(this._view!, board.clientWidth, board.clientHeight, () => rest).cards;
-        const x = drag.from!.x + drag.dx, y = drag.from!.y + drag.dy;
+        const from = drag.lay.get(drag.lead)!, x = from.x + drag.dx, y = from.y + drag.dy;
         // the last of each column is the one in front
         const fronts = rest.filter((id, n) => spots.get(id)!.col !== spots.get(rest[n + 1])?.col);
         const away = (row: number) => { const all = fronts.filter(id => spots.get(id)!.row === row); return Math.abs(all.reduce((sum, id) => sum + spots.get(id)!.y, 0) / all.length - y); };
         const row = [...new Set(fronts.map(id => spots.get(id)!.row!))].sort((a, b) => away(a) - away(b))[0];
         const after = fronts.filter(id => { const spot = spots.get(id)!; return spot.row! < row || (spot.row === row && spot.x < x); }).pop();
         const at = after ? rest.indexOf(after) + 1 : 0;
-        return [...rest.slice(0, at), ...drag.ids, ...rest.slice(at)];
+        return [...rest.slice(0, at), ...before.filter(id => drag.ids.includes(id)), ...rest.slice(at)];
     }
 
     /** Something I can pick up: my own, or an open pile's. */
@@ -286,8 +295,8 @@ export class Table extends CustomElement {
         const note = this.$(".note");
         if (!note.classList.contains("nope"))
         {
-            const group = this.drag?.on ? undefined : this.drag?.group;
-            note.textContent = group ? `${group.ids.length - group.first} of ${group.ids.length}. Slide for more or fewer` : view.tried === view.me && this.myTurn ? "That doesn't fit. Drag the pile to your hand" : this.myTurn ? `Your turn. ${view.note.text}` : view.note.text;
+            const drag = this.drag?.on && this.drag.all.length > 1 ? this.drag : undefined;
+            note.textContent = drag ? `${drag.ids.length} of ${drag.all.length}. ${drag.single ? "Go over the others to take them too" : "Bring them back to take just one"}` : view.tried === view.me && this.myTurn ? "That doesn't fit. Drag the pile to your hand" : this.myTurn ? `Your turn. ${view.note.text}` : view.note.text;
             note.classList.toggle("mine", this.myTurn);
         }
 
@@ -481,13 +490,11 @@ export class Table extends CustomElement {
             element.classList.toggle("drag", dragging);
             element.toggleAttribute("lifted", dragging || this.held.has(card.id));
             if (dragging || this.held.has(card.id)) continue;
+            element.classList.remove("give");
 
-            const group = this.drag?.on ? undefined : this.drag?.group, nth = group ? group.ids.indexOf(card.id) : -1;
-            const chosen = nth >= 0 ? nth >= group!.first : picked && (view.phase === "setup" || !!this.rules);
-            element.classList.toggle("picked", nth >= 0 ? chosen : picked);
+            const chosen = picked && (view.phase === "setup" || !!this.rules);
             element.classList.toggle("more", adds.includes(card.id));
-            // the one it starts from pops up the most
-            const raise = hand ? (chosen ? 18 : 0) : chosen ? (nth >= 0 && nth === group!.first ? 30 : 18) : 0;
+            const raise = chosen ? 18 : 0;
             const translate = `${spot.x}px ${spot.y - raise}px`;
             if (element.style.translate !== translate && (fresh || element.dataset.pile !== pile.id))
             {
@@ -743,7 +750,8 @@ export class Table extends CustomElement {
 
         if (twice && rules && view.phase === "play" && this.mine(pile))
         {
-            this.along(id, pile).forEach(other => this.picked.add(other));
+            // like dragging: all of the same
+            [...this.along(id, pile), ...this.same(id, pile)].forEach(other => this.picked.add(other));
             return this.send(rules.play);
         }
         // something in my fingers and this isn't more of it: put it here
@@ -806,61 +814,80 @@ export class Table extends CustomElement {
         const id = (event.target as HTMLElement).closest<HTMLElement>("cd-card")?.dataset.card;
         const pile = id ? this.holder(id) : undefined;
         if (!id || !pile || !this.mine(pile)) return;
-        const ids = this.picked.has(id) ? [...this.picked] : this.along(id, pile);
-        this.drag = { ids, pointer: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, on: false, at: [] };
-        this.drag.group = this.groupOf(id, pile);
-        if (this.drag.group)
-        {
-            // the pressed one says what this is about
-            this.drag.ids = [id];
-            // keeps coming here when the finger slides off
-            this.$(".board").setPointerCapture(event.pointerId);
-            return this.paint();
-        }
+        const all = this.same(id, pile), stays = this._view!.phase === "setup" && this.def(pile).layout !== "hand";
+        // in front one stays behind before the start: an empty place is open to anyone
+        const ids = this.picked.has(id) ? [...this.picked] : all.length > 1 && !stays ? all : this.along(id, pile);
+        const drag: Drag = {
+            ids, pointer: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, on: false,
+            lead: id, home: pile.id, lay: this.spots!.cards, all, single: ids.length < 2, left: false, at: new Map(),
+        };
+        this.drag = drag;
         for (const other of ids) this.cards.get(other)?.classList.add("press");
+        if (all.length < 2) return;
+        drag.timer = setTimeout(() => {
+            if (this.drag !== drag || drag.on) return;
+            this.$(".board").setPointerCapture(drag.pointer);
+            this.one(drag);
+            this.lift(drag);
+            this.paint();
+        }, ONE_MS);
     };
 
-    /**
-     * The same cards of mine go together: slide left for more of them, right for fewer. Starts with all, but
-     * leaves one behind in front before the start (an empty place is open to anyone), and takes one of what's special.
-     */
-    private groupOf(id: string, pile: PileView): Drag["group"] {
-        const { rules } = this, view = this._view!, def = this.def(pile);
-        if (!rules || pile.owner !== view.me || !(view.phase === "setup" || view.phase === "play")) return undefined;
-        const hand = def.layout === "hand", rank = this.rank(id);
-        const same = pile.cards.filter(card => card.face && (hand || card.up) && rankOf(card.face) === rank).map(card => card.id);
-        if (same.length < 2 || !same.includes(id)) return undefined;
-        // something else in my fingers goes on this pile
-        if (this.picked.size && !hand && ![...this.picked].some(other => same.includes(other))) return undefined;
-
-        // in the hand the one I press is the last to go
-        const ids = hand ? [...same.filter(other => other !== id), id] : same, last = ids.length - 1, at = ids.indexOf(id);
-        const had = ids.filter(other => this.picked.has(other)).length;
-        const special = [...rules.wild, ...rules.burn, ...rules.noExit].some(other => other === rank);
-        const first = had ? ids.length - had
-            : view.phase === "setup" && !hand ? (at === last ? 1 : at)
-            : hand && view.phase === "play" && special ? last : 0;
-        if (hand && had) ids.sort((a, b) => Number(this.picked.has(a)) - Number(this.picked.has(b)));
-        return { ids, first, start: first, slid: false };
+    /** The same cards of mine lying there, this one too. */
+    private same(id: string, pile: PileView) {
+        const view = this._view!, hand = this.def(pile).layout === "hand", rank = this.rank(id);
+        if (!this.rules || pile.owner !== view.me || !rank || !(view.phase === "setup" || view.phase === "play")) return [];
+        const all = pile.cards.filter(card => card.face && (hand || card.up) && rankOf(card.face) === rank).map(card => card.id);
+        return all.includes(id) ? all : [];
     }
 
-    private slide(drag: Drag) {
-        const group = drag.group!, last = group.ids.length - 1;
-        const first = Math.max(0, Math.min(last, group.start + Math.round(drag.dx / SLIDE)));
-        if (Math.abs(drag.dx) > DRAG_FROM) group.slid = true;
-        const away = Math.max(-drag.dx - group.start * SLIDE, drag.dx - (last - group.start) * SLIDE) > PULL * 1.5;
-        if (Math.abs(drag.dy) > PULL || away)
+    /** Just the one under the finger, the others go back. */
+    private one(drag: Drag) {
+        drag.single = true;
+        for (const id of drag.ids) if (id !== drag.lead) this.cards.get(id)?.classList.remove("press");
+        this.carry(drag, [drag.lead]);
+        this.picked.clear();
+    }
+
+    private carry(drag: Drag, ids: string[]) {
+        drag.ids = ids;
+        // the others lie differently now
+        drag.rest = undefined;
+        drag.order = undefined;
+        buzz(12);
+    }
+
+    /** The card that shows at the finger, as they lay when I started. */
+    private showing(drag: Drag, event: PointerEvent) {
+        const board = this.$(".board").getBoundingClientRect(), card = this.spots!.card;
+        const x = event.clientX - board.x, y = event.clientY - board.y;
+        let best: string | undefined, top = -1;
+        for (const { id } of this.pile(drag.home)?.cards ?? [])
         {
-            drag.ids = group.ids.slice(group.first);
-            return true;
+            const spot = drag.lay.get(id);
+            if (!spot || spot.z < top) continue;
+            // upright, seen from its middle
+            const turn = -spot.r * Math.PI / 180, dx = x - spot.x - card / 2, dy = y - spot.y - card * TALL / 2;
+            if (Math.abs(dx * Math.cos(turn) - dy * Math.sin(turn)) > card / 2 || Math.abs(dx * Math.sin(turn) + dy * Math.cos(turn)) > card * TALL / 2) continue;
+            best = id;
+            top = spot.z;
         }
-        if (first !== group.first)
-        {
-            group.first = first;
-            buzz(6);
+        return best;
+    }
+
+    /** Over another of the same: it comes along after a moment. */
+    private hover(drag: Drag, id: string | undefined) {
+        const more = id && drag.all.includes(id) && !drag.ids.includes(id) ? id : undefined;
+        if (more === drag.over) return;
+        clearTimeout(drag.timer);
+        drag.over = more;
+        if (more) drag.timer = setTimeout(() => {
+            if (this.drag !== drag) return;
+            drag.over = undefined;
+            this.carry(drag, [...drag.ids, more]);
+            this.raise(drag);
             this.paint();
-        }
-        return false;
+        }, MORE_MS);
     }
 
     private handleMove = (event: PointerEvent) => {
@@ -870,15 +897,26 @@ export class Table extends CustomElement {
         drag.dy = event.clientY - drag.y;
         if (!drag.on)
         {
-            if (drag.group ? !this.slide(drag) : Math.hypot(drag.dx, drag.dy) < DRAG_FROM) return;
-            drag.on = true;
+            if (Math.hypot(drag.dx, drag.dy) < DRAG_FROM) return;
+            clearTimeout(drag.timer);
             this.$(".board").setPointerCapture(event.pointerId);
             this.lift(drag);
+            this.paint();
         }
-        const over = this.under(event), seat = this.seatAt(event), hand = this.hand;
+        const over = this.under(event), seat = this.seatAt(event), hand = this.hand, home = over === drag.home && !seat;
+        if (!home) drag.left = true;
+        else if (drag.left && !drag.single && drag.all.length > 1)
+        {
+            this.one(drag);
+            this.paint();
+        }
+        const at = home && drag.single && drag.all.length > 1 ? this.showing(drag, event) : undefined;
+        this.hover(drag, at);
         if (hand && this.holder(drag.ids[0]) === hand)
         {
-            const order = over === hand.id && !seat ? this.between(drag, hand) : undefined;
+            // among the same cards nothing moves, so I can find them
+            const among = home && drag.single && drag.all.length > 1 && (!at || drag.all.includes(at));
+            const order = over !== hand.id || seat ? undefined : among ? (at ? undefined : drag.order) : this.between(drag, hand);
             if (order?.join() !== drag.order?.join())
             {
                 drag.order = order;
@@ -886,6 +924,7 @@ export class Table extends CustomElement {
             }
         }
         for (const [id, element] of this.piles) element.classList.toggle("drop", !seat && id === over);
+        for (const id of drag.ids) this.cards.get(id)?.classList.toggle("give", !!seat);
         for (const element of this.shadowRoot!.querySelectorAll<HTMLElement>(".seat")) element.classList.toggle("drop", element.dataset.seat === seat && seat !== this._view?.me);
     };
 
@@ -895,34 +934,42 @@ export class Table extends CustomElement {
 
     /** Off the table: bigger, a deeper shadow, and they swing along with the finger. */
     private lift(drag: Drag) {
+        drag.on = true;
         buzz(12);
-        const spots = this.spots!, cards = drag.ids.map(id => this.cards.get(id)!);
-        const lead = drag.ids.map(id => spots.cards.get(id)!);
-        drag.at = lead.map(({ x, y, r }) => ({ x, y, r }));
-        drag.from = lead[0];
-        cards.forEach((card, n) => {
-            card.classList.remove("press");
-            card.classList.add("drag");
-            card.toggleAttribute("lifted", true);
-            card.style.zIndex = String(5000 + n);
-        });
-        const down = this.def(this.holder(drag.ids[0])!).layout === "down";
+        this.raise(drag);
+        const down = this.def(this.holder(drag.lead)!).layout === "down", { lay, at } = drag, first = lay.get(drag.lead)!;
         const step = () => {
             if (this.drag !== drag) return;
-            drag.at.forEach((at, n) => {
+            const { ids } = drag, mid = (ids.length - 1) / 2, under = ids.indexOf(drag.lead);
+            ids.forEach((id, n) => {
+                const card = this.cards.get(id), now = at.get(id);
+                if (!card || !now) return;
                 // several come together under the finger, a column stays a column
-                const x = (down ? lead[n].x : lead[0].x + n * SPREAD) + drag.dx, y = (down ? lead[n].y : lead[0].y) + drag.dy;
-                const pull = FOLLOW * TRAIL ** n, vx = (x - at.x) * pull;
-                at.x += vx;
-                at.y += (y - at.y) * pull;
-                const lean = Math.max(-LEAN_MOST, Math.min(LEAN_MOST, vx * .9)) + (down ? 0 : (n - (drag.at.length - 1) / 2) * 4);
-                at.r += (lean - at.r) * .18;
-                Object.assign(cards[n].style, { translate: `${at.x}px ${at.y}px`, rotate: `${at.r}deg` });
+                const own = lay.get(id)!, x = (down ? own.x : first.x + (n - under) * SPREAD) + drag.dx, y = (down ? own.y : first.y) + drag.dy;
+                const pull = FOLLOW * TRAIL ** Math.abs(n - under), vx = (x - now.x) * pull;
+                now.x += vx;
+                now.y += (y - now.y) * pull;
+                const lean = Math.max(-LEAN_MOST, Math.min(LEAN_MOST, vx * .9)) + (down ? 0 : (n - mid) * 4);
+                now.r += (lean - now.r) * .18;
+                Object.assign(card.style, { translate: `${now.x}px ${now.y}px`, rotate: `${now.r}deg` });
             });
             this.frame = requestAnimationFrame(step);
         };
         cancelAnimationFrame(this.frame);
         this.frame = requestAnimationFrame(step);
+    }
+
+    /** These are in my fingers now. */
+    private raise(drag: Drag) {
+        drag.ids.forEach((id, n) => {
+            const card = this.cards.get(id), spot = drag.lay.get(id);
+            if (!card || !spot) return;
+            if (!drag.at.has(id)) drag.at.set(id, { x: spot.x, y: spot.y, r: spot.r });
+            card.classList.remove("press");
+            card.classList.add("drag");
+            card.toggleAttribute("lifted", true);
+            card.style.zIndex = String(5000 + n);
+        });
     }
 
     private settle() {
@@ -934,19 +981,9 @@ export class Table extends CustomElement {
     private handleUp = (event: PointerEvent) => {
         const { drag } = this;
         if (drag && event.pointerId !== drag.pointer) return;
+        clearTimeout(drag?.timer);
         this.drag = null;
         this.settle();
-        if (drag?.group && !drag.on)
-        {
-            const { ids, first, start, slid } = drag.group, had = ids.some(id => this.picked.has(id));
-            // a plain tap on what's picked puts it back
-            const chosen = ids.slice(first), id = drag.ids[drag.ids.length - 1];
-            const twice = this._view?.phase === "play" && this.tapped.id === id && performance.now() - this.tapped.at < DOUBLE_MS;
-            this.tapped = { id, at: performance.now() };
-            this.picked = had && !slid && !twice && first === start ? new Set() : new Set(chosen);
-            if (twice && !slid) return this.send(this.rules!.play);
-            return this.paint();
-        }
         if (!drag?.on)
         {
             const target = event.target as HTMLElement;
@@ -963,6 +1000,8 @@ export class Table extends CustomElement {
             return this.send(over!);
         }
         if (drag.order) this.arranged = drag.order;
+        // held, or gathered: they stay picked
+        else if (drag.all.length > 1 && drag.single && (drag.ids.length > 1 || !drag.left && Math.hypot(drag.dx, drag.dy) < DRAG_FROM)) this.picked = new Set(drag.ids);
         this.paint();
     };
 
@@ -972,6 +1011,7 @@ export class Table extends CustomElement {
     }
 
     private handleCancel = () => {
+        clearTimeout(this.drag?.timer);
         this.drag = null;
         this.settle();
         this.paint();

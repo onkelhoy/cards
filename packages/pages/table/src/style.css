@@ -3,6 +3,7 @@
     flex-direction: column;
     /* its own height and colour: the table needs nothing from the page's css */
     block-size: 100dvh;
+    overflow: hidden;
     background: #1f5c3f;
     color-scheme: light;
     box-sizing: border-box;
@@ -115,9 +116,10 @@ header {
     /* the cards stack among themselves, not over the win screen */
     isolation: isolate;
     position: relative;
+    /* a card on its way to someone goes over the top bar */
+    z-index: 1;
     flex: 1;
     min-block-size: 0;
-    overflow: hidden;
     touch-action: none;
 }
 
@@ -140,8 +142,9 @@ header {
 }
 
 .seat.drop {
+    /* inside: the row of names cuts off what sticks out */
     outline: 3px solid #ffd75e;
-    scale: 1.08;
+    outline-offset: -3px;
 }
 
 .pile span {
@@ -217,6 +220,11 @@ cd-card.burnt {
 
 cd-card.burnt.gone {
     scale: .5;
+}
+
+/* over someone's name: small, so that shows */
+cd-card.give {
+    scale: .42;
 }
 
 cd-card.gone {
