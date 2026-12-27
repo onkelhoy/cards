@@ -4,8 +4,12 @@ export const DEFAULT_SIGNAL = "wss://render-webrtc-signal-server.onrender.com";
 /** `npm start` runs a local signal server here. */
 export const DEV_SIGNAL_PORT = 3599;
 
-/** Card games are slow and phones get put away: wait longer than the defaults. */
-export const TIMING = { resume: 60 * 60_000, reconnect: 5 * 60_000, hostWait: 3 * 60_000 };
+/**
+ * Card games are slow and phones get put away: wait longer than the defaults.
+ * Tables opened at the same moment each make their own lobby, and guests can't find the other's table until
+ * those merge: look for it early and often, well before a guest hears "no game with that code" (30 s).
+ */
+export const TIMING = { resume: 60 * 60_000, reconnect: 5 * 60_000, hostWait: 3 * 60_000, earlyMerge: [400, 1000, 1800, 3000, 5000, 8000, 12_000, 17_000, 23_000] };
 
 const KEY = "cards:signal";
 

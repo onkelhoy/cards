@@ -19,6 +19,8 @@ type Drag = {
     on: boolean;
     /** Where each card is now: they follow the finger, the ones behind a little later. */
     at: { x: number; y: number; r: number }[];
+    /** Choosing how many of a group: these cards, from the one at `first` up to the top. */
+    group?: { ids: string[]; first: number; start: number; slid: boolean };
 };
 
 const RAIN = 48;
@@ -28,6 +30,8 @@ const time = (ms: number) => {
 };
 
 const DRAG_FROM = 8;
+/** Sliding over a group: this far for one card more or less, and this far away takes them along. */
+const SLIDE = 22, PULL = 30;
 const DOUBLE_MS = 350;
 const NOPE_MS = 2500;
 /** How much of the way to the finger a card goes each frame, and how much less each one behind it. */
@@ -214,6 +218,18 @@ export class Table extends CustomElement {
         this.act({ type: "move", from: rules.draw, to: pileId(rules.hand, this._view!.me) });
     };
 
+    /** What I can still add to the cards I just played, until the next one plays. */
+    private more(): string[] {
+        const view = this._view!, { rules } = this;
+        if (!rules || view.phase !== "play" || view.last?.seat !== view.me || view.turn === view.me) return [];
+        const mine = view.piles.filter(pile => pile.owner === view.me), hand = mine.find(pile => pile.def === rules.hand);
+        const same = (cards: CardView[]) => cards.filter(card => card.face && rankOf(card.face) === view.last!.rank).map(card => card.id);
+        // what lies in front only counts when the hand and the draw pile are done
+        const rest = hand?.count || this.pile(rules.draw)?.count ? [] : same(mine.flatMap(pile => pile.cards.filter(card => card.up)));
+        const add = [...same(hand?.cards ?? []), ...rest];
+        return add;
+    }
+
     private mine(pile: PileView) {
         return pile.owner === this._view?.me || this.drawing(pile) || (!pile.owner && !this.rules && this.def(pile).take !== "owner");
     }
@@ -233,7 +249,8 @@ export class Table extends CustomElement {
         const note = this.$(".note");
         if (!note.classList.contains("nope"))
         {
-            note.textContent = this.myTurn ? `Your turn. ${view.note.text}` : view.note.text;
+            const group = this.drag?.on ? undefined : this.drag?.group;
+            note.textContent = group ? `${group.ids.length - group.first} of ${group.ids.length}. Slide for more or fewer` : this.myTurn ? `Your turn. ${view.note.text}` : view.note.text;
             note.classList.toggle("mine", this.myTurn);
         }
 
@@ -382,6 +399,7 @@ export class Table extends CustomElement {
             this.gone(element, to && this.place(to, board));
         }
         let moving = 0;
+        const adds = this.more();
         for (const pile of view.piles) for (const card of pile.cards)
         {
             const spot = spots.get(card.id);
@@ -414,7 +432,13 @@ export class Table extends CustomElement {
             element.toggleAttribute("lifted", dragging || this.held.has(card.id));
             if (dragging || this.held.has(card.id)) continue;
 
-            const translate = `${spot.x}px ${spot.y - (picked && hand ? 16 : 0)}px`;
+            const group = this.drag?.on ? undefined : this.drag?.group, nth = group ? group.ids.indexOf(card.id) : -1;
+            const chosen = nth >= 0 ? nth >= group!.first : picked && (view.phase === "setup" || !!this.rules);
+            element.classList.toggle("picked", nth >= 0 ? chosen : picked);
+            element.classList.toggle("more", adds.includes(card.id));
+            // the one it starts from pops up the most
+            const raise = hand ? (chosen ? 18 : 0) : chosen ? (nth >= 0 && nth === group!.first ? 30 : 18) : 0;
+            const translate = `${spot.x}px ${spot.y - raise}px`;
             if (element.style.translate !== translate && (fresh || element.dataset.pile !== pile.id))
             {
                 element.style.transitionDelay = `${moving++ * STAGGER}ms`;
@@ -486,9 +510,11 @@ export class Table extends CustomElement {
             if (rules && view.phase === "play")
             {
                 const pile = this.pile(rules.play), draw = this.pile(rules.draw);
-                if (picked.length) buttons.push(["Play", () => this.send(rules.play), true]);
+                const more = this.more();
+                if (more.length) buttons.push([`Add ${more.map(id => this.rank(id)).join(" ")}`, () => { this.picked = new Set(more); this.send(rules.play); }, true]);
+                else if (picked.length) buttons.push([picked.length > 1 ? `Play ${picked.length}` : "Play", () => this.send(rules.play), true]);
                 if (this.myTurn && draw?.count) buttons.push(["Guess", () => this.act({ type: "guess" })]);
-                if (this.myTurn && pile?.count) buttons.push(["Pick up", () => this.act({ type: "pickup" })]);
+                if (this.myTurn && pile?.count) buttons.push(["Take the pile", () => this.act({ type: "pickup" })]);
                 const mine = view.piles.filter(other => other.owner === view.me).flatMap(other => other.cards);
                 if (this.myTurn && stuck(rules, mine, draw?.count ?? 0, pile?.count ?? 0)) buttons.push(["Pass", () => this.act({ type: "pass" }), true]);
             }
@@ -692,8 +718,60 @@ export class Table extends CustomElement {
         if (!id || !pile || !this.mine(pile)) return;
         const ids = this.picked.has(id) ? [...this.picked] : this.along(id, pile);
         this.drag = { ids, pointer: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, on: false, at: [] };
+        this.drag.group = this.groupOf(id, pile);
+        if (this.drag.group)
+        {
+            // the pressed one says what this is about
+            this.drag.ids = [id];
+            // keeps coming here when the finger slides off
+            this.$(".board").setPointerCapture(event.pointerId);
+            return this.paint();
+        }
         for (const other of ids) this.cards.get(other)?.classList.add("press");
     };
+
+    /**
+     * The same cards of mine go together: slide left for more of them, right for fewer. Starts with all, but
+     * leaves one behind in front before the start (an empty place is open to anyone), and takes one of what's special.
+     */
+    private groupOf(id: string, pile: PileView): Drag["group"] {
+        const { rules } = this, view = this._view!, def = this.def(pile);
+        if (!rules || pile.owner !== view.me || !(view.phase === "setup" || view.phase === "play")) return undefined;
+        const hand = def.layout === "hand", rank = this.rank(id);
+        const same = pile.cards.filter(card => card.face && (hand || card.up) && rankOf(card.face) === rank).map(card => card.id);
+        if (same.length < 2 || !same.includes(id)) return undefined;
+        // something else in my fingers goes on this pile
+        if (this.picked.size && !hand && ![...this.picked].some(other => same.includes(other))) return undefined;
+
+        // in the hand the one I press is the last to go
+        const ids = hand ? [...same.filter(other => other !== id), id] : same, last = ids.length - 1, at = ids.indexOf(id);
+        const had = ids.filter(other => this.picked.has(other)).length;
+        const special = [...rules.wild, ...rules.burn, ...rules.noExit].some(other => other === rank);
+        const first = had ? ids.length - had
+            : view.phase === "setup" && !hand ? (at === last ? 1 : at)
+            : hand && view.phase === "play" && special ? last : 0;
+        if (hand && had) ids.sort((a, b) => Number(this.picked.has(a)) - Number(this.picked.has(b)));
+        return { ids, first, start: first, slid: false };
+    }
+
+    private slide(drag: Drag) {
+        const group = drag.group!, last = group.ids.length - 1;
+        const first = Math.max(0, Math.min(last, group.start + Math.round(drag.dx / SLIDE)));
+        if (Math.abs(drag.dx) > DRAG_FROM) group.slid = true;
+        const away = Math.max(-drag.dx - group.start * SLIDE, drag.dx - (last - group.start) * SLIDE) > PULL * 1.5;
+        if (Math.abs(drag.dy) > PULL || away)
+        {
+            drag.ids = group.ids.slice(group.first);
+            return true;
+        }
+        if (first !== group.first)
+        {
+            group.first = first;
+            buzz(6);
+            this.paint();
+        }
+        return false;
+    }
 
     private handleMove = (event: PointerEvent) => {
         const { drag, spots } = this;
@@ -702,7 +780,7 @@ export class Table extends CustomElement {
         drag.dy = event.clientY - drag.y;
         if (!drag.on)
         {
-            if (Math.hypot(drag.dx, drag.dy) < DRAG_FROM) return;
+            if (drag.group ? !this.slide(drag) : Math.hypot(drag.dx, drag.dy) < DRAG_FROM) return;
             drag.on = true;
             this.$(".board").setPointerCapture(event.pointerId);
             this.lift(drag);
@@ -758,6 +836,17 @@ export class Table extends CustomElement {
         if (drag && event.pointerId !== drag.pointer) return;
         this.drag = null;
         this.settle();
+        if (drag?.group && !drag.on)
+        {
+            const { ids, first, start, slid } = drag.group, had = ids.some(id => this.picked.has(id));
+            // a plain tap on what's picked puts it back
+            const chosen = ids.slice(first), id = drag.ids[drag.ids.length - 1];
+            const twice = this._view?.phase === "play" && this.tapped.id === id && performance.now() - this.tapped.at < DOUBLE_MS;
+            this.tapped = { id, at: performance.now() };
+            this.picked = had && !slid && !twice && first === start ? new Set() : new Set(chosen);
+            if (twice && !slid) return this.send(this.rules!.play);
+            return this.paint();
+        }
         if (!drag?.on)
         {
             const target = event.target as HTMLElement;
