@@ -1,0 +1,12 @@
+node_modules/
+packages/**/lib/
+packages/**/dist/
+packages/**/analyse.json
+packages/**/.papit/
+.papit/
+.temp/
+.npm/
+docs/
+Thumbs.db
+.DS_Store
+.env.*

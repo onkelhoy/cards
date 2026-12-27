@@ -1,0 +1,54 @@
+{
+  "name": "@cards/game",
+  "description": "The app: home and table on the network.",
+  "keywords": [
+    "papit",
+    "typescript",
+    "cards"
+  ],
+  "version": "0.0.1",
+  "scripts": {
+    "build": "npx @papit/build -- --error --ancestors",
+    "start": "npx @papit/server --info --live"
+  },
+  "main": "./lib/bundle.js",
+  "types": "./lib/bundle.d.ts",
+  "type": "module",
+  "files": [
+    "asset/",
+    "lib/"
+  ],
+  "exports": {
+    ".": {
+      "import": "./lib/bundle.js",
+      "types": "./lib/bundle.d.ts"
+    }
+  },
+  "author": "henry",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onkelhoy/cards.git",
+    "directory": "packages/game"
+  },
+  "sideEffects": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@papit/theme": "*",
+    "@cards/deck": "*",
+    "@cards/net": "*",
+    "@cards/home": "*",
+    "@cards/table": "*"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "papit": {
+    "publish": false,
+    "type": "game",
+    "main": "game"
+  }
+}

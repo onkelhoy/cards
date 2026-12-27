@@ -1,0 +1,221 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { act, faces, fits, newTable, playable, PRESETS, rankOf, sit, viewOf } from "@cards/deck";
+
+const preset = id => PRESETS.find(other => other.id === id);
+function seeded(seed) {
+    return max => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * max); };
+}
+function table(id, players, decks) {
+    const state = newTable(preset(id), decks);
+    const seats = Array.from({ length: players }, (_, i) => sit(state, { key: `k${i}`, name: `P${i}`, peer: `p${i}` }).id);
+    return { state, seats };
+}
+const pile = (state, id) => state.piles.find(other => other.id === id);
+const total = state => state.piles.reduce((sum, other) => sum + other.cards.length, 0);
+
+/** A skitgubbe table mid game, with exactly these cards. */
+function scene({ hands, play = [], draw = [], slots = {}, turn = 0 }) {
+    let { state, seats } = table("skitgubbe", hands.length);
+    state = act(state, seats[0], { type: "deal" }, { host: true });
+    let n = 0;
+    const cards = (list, up) => list.map(face => ({ id: `x${n++}`, face, up }));
+    for (const other of state.piles) other.cards = [];
+    hands.forEach((hand, i) => { pile(state, `${seats[i]}:hand`).cards = cards(hand, false); });
+    for (const [key, { down = [], up = [] }] of Object.entries(slots)) pile(state, `${seats[key[0]]}:${key[1]}`).cards = [...cards(down, false), ...cards(up, true)];
+    pile(state, "pile").cards = cards(play, true);
+    pile(state, "draw").cards = cards(draw, false);
+    state.phase = "play";
+    state.turn = seats[turn];
+    const id = face => state.piles.flatMap(other => other.cards).find(card => card.face === face).id;
+    const go = (i, ...list) => { state = act(state, seats[i], { type: "move", to: "pile", cards: list.map(id) }); return state; };
+    const does = (i, type) => { state = act(state, seats[i], { type }); return state; };
+    const faces = where => pile(state, where).cards.map(card => card.face);
+    return { seats, go, does, faces, get state() { return state; } };
+}
+
+test("deal: 3 down, 3 up, 3 in hand, the rest to draw", () => {
+    let { state, seats } = table("skitgubbe", 3);
+    state = act(state, seats[0], { type: "deal" }, { host: true });
+    assert.equal(pile(state, "draw").cards.length, 52 - 27);
+    assert.deepEqual(pile(state, `${seats[1]}:a`).cards.map(card => card.up), [false, true]);
+    assert.equal(new Set(state.piles.flatMap(other => other.cards.map(card => card.face))).size, 52);
+    assert.throws(() => act(state, seats[1], { type: "deal" }), /host/);
+});
+
+test("deal: says how many decks it takes", () => {
+    const { state, seats } = table("skitgubbe", 7);
+    assert.throws(() => act(state, seats[0], { type: "deal" }, { host: true }), /use 2 decks/);
+});
+
+test("a view holds nothing the player shouldn't know", () => {
+    let { state, seats } = table("skitgubbe", 2);
+    state = act(state, seats[0], { type: "deal" }, { host: true });
+    const view = viewOf(state, seats[0], seats[0]);
+    const text = JSON.stringify({ ...view, preset: null });
+    for (const card of pile(state, `${seats[1]}:hand`).cards) assert.ok(!text.includes(card.id));
+    for (const other of view.piles) for (const card of other.cards) if (!card.up && other.id !== `${seats[0]}:hand`) assert.equal(card.face, undefined);
+    assert.ok(!text.includes("k1"));
+    assert.equal(view.piles.find(other => other.id === `${seats[0]}:hand`).cards.every(card => card.face), true);
+});
+
+test("same or higher, 2 and 10 on anything", () => {
+    const { rules } = preset("skitgubbe");
+    assert.ok(fits(rules, "S7", "H7") && fits(rules, "S7", "HA") && fits(rules, "SA", "H2") && fits(rules, "SA", "H10") && fits(rules, "S2", "H3"));
+    assert.ok(!fits(rules, "S7", "H6"));
+    const s = scene({ hands: [["S5", "H9", "D3"], ["S8", "S9", "SJ"]], play: ["C7"] });
+    assert.throws(() => s.go(0, "S5"), /Needs 7/);
+    assert.throws(() => s.go(1, "S8"), /turn/);
+    s.go(0, "H9");
+    assert.equal(s.state.turn, s.seats[1]);
+});
+
+test("several of the same at once, never mixed", () => {
+    const s = scene({ hands: [["S5", "H5", "D3"], ["S8", "S9", "SJ"]] });
+    assert.throws(() => s.go(0, "S5", "D3"), /same kind/);
+    s.go(0, "S5", "H5");
+    assert.deepEqual(s.faces("pile"), ["S5", "H5"]);
+});
+
+test("10 removes the pile and the same player goes again", () => {
+    const s = scene({ hands: [["S10", "H5", "D3"], ["S8"]], play: ["CA"] });
+    s.go(0, "S10");
+    assert.deepEqual(s.faces("pile"), []);
+    assert.equal(s.state.turn, s.seats[0]);
+});
+
+test("four in a row removes it, over two players, but only where it fits", () => {
+    const s = scene({ hands: [["S4", "H4", "D9"], ["C4", "D4", "SK"]], play: ["C3"] });
+    s.go(0, "S4", "H4");
+    s.go(1, "C4", "D4");
+    assert.deepEqual(s.faces("pile"), []);
+    assert.equal(s.state.turn, s.seats[1]);
+    const no = scene({ hands: [["S4", "H4", "D4", "C4"], ["SK"]], play: ["C7"] });
+    assert.throws(() => no.go(0, "S4", "H4", "D4", "C4"), /Needs 7/);
+});
+
+test("fast: add the same card just drawn, until the next one played", () => {
+    const s = scene({ hands: [["S4", "H8", "D9"], ["C5", "D6", "SK"]], draw: ["C9", "H4"] });
+    s.go(0, "S4");
+    assert.ok(s.faces(`${s.seats[0]}:hand`).includes("H4"));
+    s.go(0, "H4");
+    assert.equal(s.state.turn, s.seats[1]);
+    assert.throws(() => s.go(0, "H8"), /turn/);
+    const late = scene({ hands: [["S4", "H8", "D9"], ["C5", "D6", "SK"]], draw: ["C9", "H4"] });
+    late.go(0, "S4");
+    late.go(1, "C5");
+    assert.throws(() => late.go(0, "H4"), /turn|Needs|moved/);
+});
+
+test("the last of the hand, then the same card face up in front, if fast", () => {
+    const s = scene({ hands: [["S4"], ["C5", "D6"]], slots: { "0a": { down: ["S3"], up: ["H4"] }, "0b": { down: ["D3"], up: ["DK"] } } });
+    s.go(0, "S4");
+    s.go(0, "H4");
+    assert.deepEqual(s.faces("pile"), ["S4", "H4"]);
+    assert.equal(s.state.turn, s.seats[1]);
+});
+
+test("hand, then face up, then hidden", () => {
+    const slots = { "0a": { down: ["S9"], up: ["H4"] }, "0b": { down: ["D3"] } };
+    const s = scene({ hands: [["S4"], ["C5"]], slots });
+    assert.throws(() => s.go(0, "H4"), /hand/);
+    const t = scene({ hands: [[], ["C5"]], slots });
+    assert.throws(() => t.go(0, "S9"), /face up/);
+    const u = scene({ hands: [["S4"], ["C5"]], slots, draw: ["CK"] });
+    assert.throws(() => u.go(0, "S4", "H4"), /draw/);
+});
+
+test("a hidden card that doesn't fit: pick up everything", () => {
+    const s = scene({ hands: [[], ["C5"]], play: ["C8"], slots: { "0a": { down: ["S3"] }, "0b": { down: ["DQ"] } } });
+    s.go(0, "S3");
+    assert.deepEqual(s.faces(`${s.seats[0]}:hand`), ["C8", "S3"]);
+    assert.equal(s.state.turn, s.seats[1]);
+});
+
+test("guess from the draw pile", () => {
+    const good = scene({ hands: [["S3", "S4", "S5"], ["C5"]], play: ["C8"], draw: ["H3", "DQ"] });
+    good.does(0, "guess");
+    assert.deepEqual(good.faces("pile"), ["C8", "DQ"]);
+    const bad = scene({ hands: [["S3", "S4", "S5"], ["C5"]], play: ["C8"], draw: ["DQ", "H3"] });
+    bad.does(0, "guess");
+    assert.equal(bad.faces(`${bad.seats[0]}:hand`).length, 5);
+    assert.equal(bad.state.turn, bad.seats[1]);
+});
+
+test("the last one with cards is the skitgubbe", () => {
+    const s = scene({ hands: [["S4"], ["C5"], ["C6"]] });
+    s.go(0, "S4");
+    assert.equal(s.state.phase, "play");
+    s.go(1, "C5");
+    assert.equal(s.state.phase, "over");
+    assert.match(s.state.note.text, /P2 is the skitgubbe/);
+});
+
+test("before the start: group on anyone's, swap your own, always 3 in hand", () => {
+    const s = scene({ hands: [["S4", "H9", "DK"], ["C5"]], draw: ["D2", "D3", "D5"], slots: { "0a": { down: ["C2"], up: ["C7"] }, "1a": { down: ["C3"], up: ["H4"] } } });
+    let state = s.state;
+    state.phase = "setup";
+    const id = face => state.piles.flatMap(other => other.cards).find(card => card.face === face).id;
+    const move = (face, to) => { state = act(state, s.seats[0], { type: "move", cards: [id(face)], to }); };
+    move("S4", `${s.seats[1]}:a`);
+    assert.equal(pile(state, `${s.seats[0]}:hand`).cards.length, 3);
+    assert.throws(() => move("H9", `${s.seats[1]}:a`), /someone else/);
+    move("DK", `${s.seats[0]}:a`);
+    assert.deepEqual(pile(state, `${s.seats[0]}:a`).cards.map(card => card.face), ["C2", "DK"]);
+    assert.ok(pile(state, `${s.seats[0]}:hand`).cards.some(card => card.face === "C7" && !card.up));
+});
+
+test("rules off: a plain deck, turns only if wanted", () => {
+    let { state, seats } = table("deck", 2);
+    state = act(state, seats[0], { type: "deal" }, { host: true });
+    state = act(state, seats[1], { type: "move", from: "draw", count: 2, to: `${seats[1]}:hand` });
+    assert.equal(pile(state, `${seats[1]}:hand`).cards.length, 2);
+    const theirs = pile(state, `${seats[1]}:hand`).cards[0].id;
+    assert.throws(() => act(state, seats[0], { type: "move", cards: [theirs], to: "table" }), /not yours/);
+    const ids = pile(state, "draw").cards.map(card => card.id);
+    state = act(state, seats[0], { type: "shuffle", pile: "draw" });
+    assert.ok(pile(state, "draw").cards.every(card => !ids.includes(card.id)));
+    assert.equal(total(state), 52);
+});
+
+test("solitaire deals and turns the waste back over", () => {
+    let { state, seats } = table("solitaire", 1);
+    state = act(state, seats[0], { type: "deal" }, { host: true });
+    assert.equal(pile(state, "t7").cards.length, 7);
+    const first = pile(state, "draw").cards.map(card => card.face);
+    while (pile(state, "draw").cards.length) state = act(state, seats[0], { type: "move", from: "draw", to: "waste" });
+    state = act(state, seats[0], { type: "back", from: "waste", to: "draw" });
+    assert.deepEqual(pile(state, "draw").cards.map(card => card.face), first);
+});
+
+test("whole games: bots get to an end and no card is ever lost", () => {
+    let ended = 0;
+    for (let seed = 1; seed <= 60; seed++)
+    {
+        const rnd = seeded(seed), players = 2 + seed % 5, decks = players > 5 || seed % 3 === 0 ? 2 : 1;
+        let { state, seats } = table("skitgubbe", players, decks);
+        state = act(state, seats[0], { type: "deal" }, { host: true, rnd });
+        for (const seat of seats) state = act(state, seat, { type: "ready", ready: true });
+        for (let step = 0; step < 4000 && state.phase === "play"; step++)
+        {
+            const me = state.turn;
+            assert.ok(me, "someone's turn");
+            const view = viewOf(state, me, me);
+            const mine = view.piles.filter(other => other.owner === me);
+            const hand = mine.find(other => other.def === "hand").cards;
+            const up = mine.filter(other => other.def !== "hand").flatMap(other => other.cards.filter(card => card.up));
+            const down = mine.filter(other => other.def !== "hand").flatMap(other => other.cards.filter(card => !card.up));
+            const from = hand.length ? hand : up.length ? up : down.slice(0, 1);
+            assert.ok(from.length, "whoever's turn it is has cards");
+            const fit = from.filter(card => !card.face || playable(view, card.face));
+            const lead = fit.sort((a, b) => a.face && b.face ? faces(1).indexOf(a.face) % 13 - faces(1).indexOf(b.face) % 13 : 0)[0];
+            const action = lead
+                ? { type: "move", to: "pile", cards: lead.face ? fit.filter(card => rankOf(card.face) === rankOf(lead.face)).map(card => card.id) : [lead.id] }
+                : { type: view.piles.find(other => other.id === "draw").count && rnd(2) ? "guess" : "pickup" };
+            state = act(state, me, action, { rnd });
+            assert.equal(total(state), 52 * decks);
+        }
+        if (state.phase === "over") ended++;
+    }
+    assert.ok(ended > 50, `only ${ended} of 60 ended`);
+});

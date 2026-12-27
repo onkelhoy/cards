@@ -1,0 +1,49 @@
+{
+  "name": "@cards/deck",
+  "description": "Cards, piles, presets and rules. Headless.",
+  "keywords": [
+    "papit",
+    "typescript",
+    "cards"
+  ],
+  "version": "0.0.1",
+  "scripts": {
+    "build": "npx @papit/build -- --error --ancestors",
+    "start": "npx @papit/server --info --live",
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "main": "./lib/bundle.js",
+  "types": "./lib/bundle.d.ts",
+  "type": "module",
+  "files": [
+    "asset/",
+    "lib/"
+  ],
+  "exports": {
+    ".": {
+      "import": "./lib/bundle.js",
+      "types": "./lib/bundle.d.ts"
+    }
+  },
+  "author": "henry",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onkelhoy/cards.git",
+    "directory": "packages/foundations/deck"
+  },
+  "sideEffects": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "papit": {
+    "publish": false,
+    "type": "browser",
+    "main": "deck"
+  }
+}

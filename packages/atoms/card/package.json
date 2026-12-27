@@ -1,0 +1,57 @@
+{
+  "name": "@cards/card",
+  "description": "One playing card, both sides.",
+  "keywords": [
+    "papit",
+    "typescript",
+    "cards"
+  ],
+  "version": "0.0.1",
+  "scripts": {
+    "build": "npx @papit/build -- --error --ancestors",
+    "start": "npx @papit/server --info --live"
+  },
+  "main": "./lib/bundle.js",
+  "types": "./lib/bundle.d.ts",
+  "type": "module",
+  "files": [
+    "asset/",
+    "lib/"
+  ],
+  "exports": {
+    ".": {
+      "import": "./lib/bundle.js",
+      "types": "./lib/bundle.d.ts"
+    }
+  },
+  "author": "henry",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onkelhoy/cards.git",
+    "directory": "packages/atoms/card"
+  },
+  "sideEffects": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@papit/web-component": "^0.0.14"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "papit": {
+    "publish": false,
+    "type": "web-component",
+    "main": "card",
+    "htmlprefix": "cd",
+    "components": {
+      "card": {
+        "className": "Card",
+        "htmlprefix": "cd"
+      }
+    }
+  }
+}

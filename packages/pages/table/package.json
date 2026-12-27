@@ -1,0 +1,62 @@
+{
+  "name": "@cards/table",
+  "description": "The table: piles, my hand, the other players.",
+  "keywords": [
+    "papit",
+    "typescript",
+    "cards"
+  ],
+  "version": "0.0.1",
+  "scripts": {
+    "build": "npx @papit/build -- --error --ancestors",
+    "start": "npx @papit/server --info --live"
+  },
+  "main": "./lib/bundle.js",
+  "types": "./lib/bundle.d.ts",
+  "type": "module",
+  "files": [
+    "asset/",
+    "lib/"
+  ],
+  "exports": {
+    ".": {
+      "import": "./lib/bundle.js",
+      "types": "./lib/bundle.d.ts"
+    }
+  },
+  "author": "henry",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onkelhoy/cards.git",
+    "directory": "packages/pages/table"
+  },
+  "sideEffects": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@papit/web-component": "^0.0.14",
+    "@papit/button": "^0.1.10",
+    "@papit/dialog": "^0.0.17",
+    "@cards/deck": "*",
+    "@cards/card": "*",
+    "@cards/share": "*"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "papit": {
+    "publish": false,
+    "type": "web-component",
+    "main": "table",
+    "htmlprefix": "cd",
+    "components": {
+      "table": {
+        "className": "Table",
+        "htmlprefix": "cd"
+      }
+    }
+  }
+}
