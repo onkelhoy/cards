@@ -2,7 +2,7 @@ import { act, maybeStart, newTable, Refused, sit, viewOf, type Action, type Pres
 import { GameError, GameNetwork, withoutInvite, type EndReason, type Game, type LobbyStatus, type Trying } from "@papit/game-network";
 
 import { cleanCode, inviteLink, longCode, newCode, parseInvite, shortCode } from "./code";
-import { appOf, signalUrl, TIMING } from "./config";
+import { APP, signalUrl, TIMING, VERSION } from "./config";
 import { loadSeat, loadTable, myKey, saveSeat, saveTable } from "./store";
 import { MEDIA, Talk, type Talking } from "./talk";
 
@@ -88,16 +88,22 @@ export class Session {
 
     /** Lets others in. Keeps trying, the table works without. */
     private async open() {
-        const code = newCode(), network = this.net(code), { timing } = network.config;
+        const network = this.net(), { timing } = network.config;
         while (this.network === network && this.hosting && !this.game)
         {
             try
             {
                 // a code nobody has is right this time, no need to look any longer
                 timing.unknownFor = 0;
-                const game = await network.createGame({ code: longCode(code), name: `${this.name}'s table`, ownership: "shared", max: 8, media: MEDIA });
+                const game = await network.createGame({ code: longCode(newCode()), name: `${this.name}'s table`, ownership: "shared", max: 8, media: MEDIA });
                 timing.unknownFor = UNKNOWN_FOR;
                 if (this.network !== network) return;
+                // someone else's table has this code: another one
+                if (!game.isHost)
+                {
+                    game.leave();
+                    continue;
+                }
                 this.enter(game);
                 if (this.state) this.hold(this.state);
             }
@@ -112,7 +118,7 @@ export class Session {
     async join(code: string) {
         const clean = cleanCode(code);
         if (!clean) throw new GameError("not-found");
-        this.enter(await this.net(clean).joinGame(longCode(clean), { onTrying: this.trying }));
+        this.enter(await this.net().joinGame(longCode(clean), { onTrying: this.trying }));
     }
 
     /** Back to the table of before a reload. False when it's gone. */
@@ -124,8 +130,7 @@ export class Session {
             void this.open();
             return true;
         }
-        const code = saved?.code ?? loadSeat();
-        const game = code ? await this.net(code).resume() : null;
+        const game = await this.net().resume();
         if (!game) return false;
         this.enter(game);
         if (game.isHost)
@@ -177,10 +182,9 @@ export class Session {
 
     private trying = (_: Trying) => this.emit("status", "reconnecting");
 
-    /** Each table has a lobby of its own: someone else's sleeping tab can't hold it up. */
-    private net(code: string) {
+    private net() {
         if (this.network) return this.network;
-        const network = new GameNetwork({ signal: signalUrl(), app: appOf(code), version: 1, profile: { name: this.name }, timing: TIMING });
+        const network = new GameNetwork({ signal: signalUrl(), app: APP, version: VERSION, profile: { name: this.name }, timing: TIMING });
         network.addEventListener("status", event => this.emit("status", (event as CustomEvent).detail));
         network.addEventListener("trying", event => this.trying((event as CustomEvent).detail));
         return this.network = network;

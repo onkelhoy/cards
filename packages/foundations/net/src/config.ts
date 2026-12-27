@@ -1,5 +1,7 @@
-/** What the signal server sees: one network for each open table, named after its code. */
-export const appOf = (code: string) => `papit-cards-${code}`;
+/** The one network the signal server sees: the lobby everyone meets in, tables are found through it. */
+export const APP = "papit-cards";
+/** Goes up when an older page can't play with a newer one. */
+export const VERSION = 2;
 /** Same free signal server as arrow-warfare and polywar (sleeps when idle: status `waking` while it boots). */
 export const DEFAULT_SIGNAL = "wss://render-webrtc-signal-server.onrender.com";
 /** `npm start` runs a local signal server here. */
@@ -7,8 +9,8 @@ export const DEV_SIGNAL_PORT = 3599;
 
 /**
  * Card games are slow and phones get put away: wait longer than the defaults.
- * A guest who comes while the host is away makes a lobby too, and finds the table once those merge: look for
- * it early and often, well before a guest hears "no game with that code" (30 s).
+ * Players who come at the same moment each make a lobby, and find each other's table once those merge: look
+ * for it early and often, well before a guest hears "no game with that code" (30 s).
  */
 export const TIMING = { resume: 60 * 60_000, reconnect: 5 * 60_000, hostWait: 3 * 60_000, earlyMerge: [400, 1000, 1800, 3000, 5000, 8000, 12_000, 17_000, 23_000] };
 

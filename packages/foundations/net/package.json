@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@cards/deck": "*",
-    "@papit/game-network": "^0.0.1"
+    "@papit/game-network": "^0.0.2"
   },
   "devDependencies": {
     "typescript": "5.9.3"
