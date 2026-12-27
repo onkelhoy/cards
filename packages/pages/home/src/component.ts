@@ -65,12 +65,28 @@ export class Home extends CustomElement {
     private handleJoining() {
         this.joining = !this.joining;
         this.error = "";
+        if (this.joining) setTimeout(() => {
+            const field = this.shadowRoot?.querySelector("pap-input")?.shadowRoot?.querySelector("input");
+            field?.setAttribute("autocapitalize", "characters");
+            field?.setAttribute("autocorrect", "off");
+            field?.setAttribute("spellcheck", "false");
+        }, 100);
     }
 
     @bind
     private handleJoin() {
         const code = this.shadowRoot?.querySelector<HTMLElement & { value: unknown }>("pap-input")?.value;
         this.dispatchEvent(new CustomEvent("join", { detail: String(code ?? "") }));
+    }
+
+    /** Capitals, on the phone's keyboard as well. */
+    @bind
+    private handleCode(event: Event) {
+        const field = (event.currentTarget as HTMLElement).shadowRoot?.querySelector("input");
+        if (!field || field.value === field.value.toUpperCase()) return;
+        const at = field.selectionStart;
+        field.value = field.value.toUpperCase();
+        field.setSelectionRange(at, at);
     }
 
     @bind
@@ -94,7 +110,7 @@ export class Home extends CustomElement {
     private join() {
         return html`
             <div class="code">
-                <pap-input name="code" aria-label="Game code" placeholder="CODE" maxlength="8" autocomplete="off" @keydown="${this.handleKey}"></pap-input>
+                <pap-input name="code" aria-label="Game code" placeholder="CODE" maxlength="4" autocomplete="off" @input="${this.handleCode}" @keydown="${this.handleKey}"></pap-input>
                 <pap-button size="large" @click="${this.handleJoin}">Join</pap-button>
             </div>
             <cd-share @scan="${this.handleScan}"></cd-share>

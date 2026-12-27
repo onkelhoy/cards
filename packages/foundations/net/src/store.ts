@@ -33,6 +33,10 @@ export type Saved = { code: string | null; state: State };
 export const loadTable = () => read<Saved>(tab, "cards:table");
 export const saveTable = (saved: Saved | null) => write(tab, "cards:table", saved);
 
+/** The code of the table I sit at, to go back to. */
+export const loadSeat = () => read<string>(tab, "cards:seat");
+export const saveSeat = (code: string | null) => write(tab, "cards:seat", code);
+
 // ------------------------------------------------------------------ my games
 
 /** `mine`: I made it, else it came from a table I played at. */

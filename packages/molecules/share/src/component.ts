@@ -37,7 +37,7 @@ type Dialog = HTMLElement & { showModal(): void; close(): void };
  * @fires camera-error `CustomEvent<{ reason: "denied" | "missing" | "failed" }>`
  *
  * @slot - extra content under the buttons
- * @csspart qr / code / link / buttons / camera
+ * @csspart qr / code / link / buttons / scan / camera
  */
 export class Share extends CustomElement {
     static sheet = sheet;
@@ -224,7 +224,7 @@ export class Share extends CustomElement {
                     ${this.code ? html`<p part="code" class="code">${this.code}</p>` : ""}
                     <div part="buttons" class="buttons">
                         ${sharing ? html`<pap-button variant="outline" @click="${this.handleShare}">${this.copied ? "Copied ✓" : this.sheetted ? "Share" : "Copy link"}</pap-button>` : ""}
-                        ${scanning ? html`<pap-button variant="${sharing ? "clear" : "outline"}" @click="${this.handleScan}">Scan QR code</pap-button>` : ""}
+                        ${scanning ? html`<pap-button part="scan" variant="${sharing ? "clear" : "outline"}" @click="${this.handleScan}">Scan QR code</pap-button>` : ""}
                     </div>
                     ${sharing ? html`<p part="link" class="link">${this.link}</p>` : ""}
                     <slot></slot>

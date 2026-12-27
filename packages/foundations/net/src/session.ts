@@ -1,8 +1,9 @@
 import { act, maybeStart, newTable, Refused, sit, viewOf, type Action, type Preset, type State, type View } from "@cards/deck";
-import { GameNetwork, parseInvite, withoutInvite, type EndReason, type Game, type LobbyStatus, type Trying } from "@papit/game-network";
+import { GameError, GameNetwork, withoutInvite, type EndReason, type Game, type LobbyStatus, type Trying } from "@papit/game-network";
 
-import { APP, signalUrl, TIMING } from "./config";
-import { loadTable, myKey, saveTable } from "./store";
+import { cleanCode, inviteLink, longCode, newCode, parseInvite, shortCode } from "./code";
+import { appOf, signalUrl, TIMING } from "./config";
+import { loadSeat, loadTable, myKey, saveSeat, saveTable } from "./store";
 import { MEDIA, Talk, type Talking } from "./talk";
 
 export type SessionEvents = {
@@ -23,6 +24,8 @@ type Handler<T> = (detail: T) => void;
 const SIT_EVERY = 1500;
 /** An owner coming back waits this long for the stand-in's newer table. */
 const BACKUP_WAIT = 2500;
+/** A guest hears "no game with that code" after this: the host may be sending the link from another app. */
+const UNKNOWN_FOR = 30_000;
 
 /**
  * One player's end of a table. The host holds the `State` and does everyone's actions in the order they
@@ -64,8 +67,8 @@ export class Session {
         for (const handler of this.handlers.get(event) ?? []) handler(detail);
     }
 
-    get code() { return this.game?.code ?? null; }
-    get link() { return this.game && this.network ? this.network.inviteLink(this.game.code, withoutInvite(location.href)) : null; }
+    get code() { return this.game ? shortCode(this.game.code) : null; }
+    get link() { return this.code && inviteLink(this.code, withoutInvite(location.href)); }
 
     // ------------------------------------------------------------------ getting to a table
 
@@ -74,7 +77,7 @@ export class Session {
 
     /** Is there a table to go back to after a reload? */
     static get left() {
-        return !!loadTable() || !!sessionStorage.getItem("cards:in");
+        return !!loadTable() || !!loadSeat();
     }
 
     /** A new table, mine right away: the code for others follows once there's a connection. */
@@ -85,12 +88,15 @@ export class Session {
 
     /** Lets others in. Keeps trying, the table works without. */
     private async open() {
-        const network = this.net();
+        const code = newCode(), network = this.net(code), { timing } = network.config;
         while (this.network === network && this.hosting && !this.game)
         {
             try
             {
-                const game = await network.createGame({ name: `${this.name}'s table`, ownership: "shared", max: 8, media: MEDIA });
+                // a code nobody has is right this time, no need to look any longer
+                timing.unknownFor = 0;
+                const game = await network.createGame({ code: longCode(code), name: `${this.name}'s table`, ownership: "shared", max: 8, media: MEDIA });
+                timing.unknownFor = UNKNOWN_FOR;
                 if (this.network !== network) return;
                 this.enter(game);
                 if (this.state) this.hold(this.state);
@@ -104,7 +110,9 @@ export class Session {
     }
 
     async join(code: string) {
-        this.enter(await this.net().joinGame(code, { onTrying: this.trying }));
+        const clean = cleanCode(code);
+        if (!clean) throw new GameError("not-found");
+        this.enter(await this.net(clean).joinGame(longCode(clean), { onTrying: this.trying }));
     }
 
     /** Back to the table of before a reload. False when it's gone. */
@@ -116,12 +124,13 @@ export class Session {
             void this.open();
             return true;
         }
-        const game = await this.net().resume();
+        const code = saved?.code ?? loadSeat();
+        const game = code ? await this.net(code).resume() : null;
         if (!game) return false;
         this.enter(game);
         if (game.isHost)
         {
-            const kept = saved?.code === game.code ? saved.state : null;
+            const kept = saved?.code === this.code ? saved.state : null;
             // someone held it meanwhile: theirs is newer, give it a moment to arrive
             if (game.players.length > 1)
             {
@@ -141,7 +150,7 @@ export class Session {
         this.talk.close();
         clearInterval(this.asking);
         saveTable(null);
-        this.mark(false);
+        saveSeat(null);
         const { network } = this;
         this.network = this.game = this.state = this.backup = this.view = null;
         this.hosting = false;
@@ -168,22 +177,18 @@ export class Session {
 
     private trying = (_: Trying) => this.emit("status", "reconnecting");
 
-    private net() {
+    /** Each table has a lobby of its own: someone else's sleeping tab can't hold it up. */
+    private net(code: string) {
         if (this.network) return this.network;
-        const network = new GameNetwork({ signal: signalUrl(), app: APP, version: 1, profile: { name: this.name }, timing: TIMING });
+        const network = new GameNetwork({ signal: signalUrl(), app: appOf(code), version: 1, profile: { name: this.name }, timing: TIMING });
         network.addEventListener("status", event => this.emit("status", (event as CustomEvent).detail));
         network.addEventListener("trying", event => this.trying((event as CustomEvent).detail));
         return this.network = network;
     }
 
-    private mark(playing: boolean) {
-        try { playing ? sessionStorage.setItem("cards:in", "1") : sessionStorage.removeItem("cards:in"); }
-        catch { /* private mode */ }
-    }
-
     private enter(game: Game) {
         this.game = game;
-        this.mark(true);
+        saveSeat(this.code);
         this.emit("status", "ready");
         this.talk.attach(game);
 
@@ -249,7 +254,7 @@ export class Session {
         this.talk.close();
         clearInterval(this.asking);
         saveTable(null);
-        this.mark(false);
+        saveSeat(null);
         this.game = this.state = this.backup = this.view = null;
         this.hosting = false;
         this.emit("end", reason);
@@ -330,7 +335,7 @@ export class Session {
             const next = game.players.find(player => player.id !== game.me);
             if (next) game.send(next.id, "backup", state);
         }
-        saveTable({ code: game?.code ?? null, state });
+        saveTable({ code: this.code, state });
         this.see(viewOf(state, me, me));
     }
 

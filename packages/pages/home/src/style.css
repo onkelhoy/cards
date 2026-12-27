@@ -56,6 +56,26 @@ pap-button {
     color: #111;
 }
 
+/* the field, Join and Scan are all as tall */
+pap-input::part(wrapper) {
+    box-sizing: border-box;
+    block-size: 48px;
+    align-items: center;
+    padding-inline: 14px;
+    border: 0;
+    border-radius: 8px;
+    background: white;
+    font: 700 22px ui-monospace, monospace;
+    letter-spacing: .25em;
+}
+
+cd-share::part(scan) {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: 48px;
+    border-radius: 8px;
+}
+
 .back {
     --btn-background: transparent;
     --btn-hover: rgb(255 255 255 / .12);
@@ -64,7 +84,6 @@ pap-button {
 
 /* light lines on the green */
 cd-share {
-    justify-self: center;
     color-scheme: dark;
 }
 
