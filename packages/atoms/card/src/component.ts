@@ -12,7 +12,7 @@ const SUITS = ["C", "S", "D", "H"];
 
 /**
  * One playing card. Size it with `--cd-card` (its width), dress it with `--cd-skin` (an image like
- * `assets/images/deck.png`: 13 x 5 cells).
+ * `assets/images/deck-wide.png`: 13 x 5 cells).
  *
  * @element cd-card
  * @method show (face, up): the front stays as it was while an unknown card turns over

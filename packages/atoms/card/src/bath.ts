@@ -59,7 +59,7 @@ const foam = (spots: [number, number, number][]) => spots.map(([x, y, r]) => dot
 const DUCK = `<path d="M6 50q14 12 28 3 6-3 8-9h36q16 10 14 26-4 22-42 22-40 0-44-42z" fill="${SUN}"/>${dot(64, 30, 21, SUN)}<path d="M82 25q18 1 17 9-9 9-21 4z" fill="${RED}"/>${dot(70, 25, 4, INK)}${dot(71.5, 23.5, 1.4, "white")}<path d="M30 62q17 10 34-1-3 19-18 19-14 0-16-18z" fill="${AMBER}"/>`;
 
 /** Soft light from the top left, shadow at the bottom right: what makes it look painted. `big` for a belly. */
-const lit = (id: string, size: number) => `<filter id="${id}" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="350" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="${size}" result="b"/><feOffset in="b" dx="${-size * 1.1}" dy="${-size}" result="d"/><feComposite in="SourceAlpha" in2="d" operator="out" result="e"/><feFlood flood-color="#231c4d" flood-opacity=".62"/><feComposite in2="e" operator="in" result="dark"/><feOffset in="b" dx="${size * .8}" dy="${size}" result="l"/><feComposite in="SourceAlpha" in2="l" operator="out" result="m"/><feFlood flood-color="#ffe9b0" flood-opacity=".6"/><feComposite in2="m" operator="in" result="light"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="dark"/><feMergeNode in="light"/></feMerge></filter>`;
+const lit = (id: string, size: number) => `<filter id="${id}" filterUnits="userSpaceOnUse" x="-25" y="0" width="250" height="350" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="${size}" result="b"/><feOffset in="b" dx="${-size * 1.1}" dy="${-size}" result="d"/><feComposite in="SourceAlpha" in2="d" operator="out" result="e"/><feFlood flood-color="#231c4d" flood-opacity=".62"/><feComposite in2="e" operator="in" result="dark"/><feOffset in="b" dx="${size * .8}" dy="${size}" result="l"/><feComposite in="SourceAlpha" in2="l" operator="out" result="m"/><feFlood flood-color="#ffe9b0" flood-opacity=".6"/><feComposite in2="m" operator="in" result="light"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="dark"/><feMergeNode in="light"/></feMerge></filter>`;
 const big = (...parts: string[]) => `<g filter="url(#big)">${parts.join("")}</g>`;
 const small = (...parts: string[]) => `<g filter="url(#small)">${parts.join("")}</g>`;
 
@@ -70,8 +70,10 @@ const scene = (floor: number) => `<defs>${lit("big", 9)}${lit("small", 3.2)}
 <linearGradient id="ray" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0c2" stop-opacity=".5"/><stop offset="1" stop-color="#fff0c2" stop-opacity="0"/></linearGradient>
 <radialGradient id="steam"><stop offset="0" stop-color="#eaf6f2" stop-opacity=".55"/><stop offset="1" stop-color="#eaf6f2" stop-opacity="0"/></radialGradient>
 <radialGradient id="under"><stop offset="0" stop-color="#14203f" stop-opacity=".6"/><stop offset="1" stop-color="#14203f" stop-opacity="0"/></radialGradient>
-<clipPath id="arch"><path d="M48 304V92a52 52 0 0 1 104 0v212q0 13-13 13H61q-13 0-13-13z"/></clipPath></defs>
-<g clip-path="url(#arch)"><rect x="48" y="40" width="104" height="280" fill="url(#room)"/>${line("M48 126h104M48 158h104M48 190h104M48 222h104M74 126v32M126 126v32M100 158v32M74 190v32M126 190v32M100 222v32M100 94v32M48 94h104", "rgb(255 255 255 / .1)", 1.5)}<rect x="48" y="${floor}" width="104" height="130" fill="#33415f"/><rect x="48" y="${floor}" width="104" height="5" fill="#e9d3a0" opacity=".35"/><rect x="48" y="40" width="104" height="280" fill="url(#lamp)"/><path d="M58 40h34l58 280H72z" fill="url(#ray)"/><circle cx="140" cy="210" r="44" fill="url(#steam)"/><circle cx="58" cy="250" r="40" fill="url(#steam)"/></g>`;
+<clipPath id="arch"><path d="M34 304V104a66 66 0 0 1 132 0v200q0 13-13 13H47q-13 0-13-13z"/></clipPath></defs>
+<g clip-path="url(#arch)"><rect x="34" y="36" width="132" height="280" fill="url(#room)"/>${line("M34 94h132M34 126h132M34 158h132M34 190h132M34 222h132M67 94v32M133 94v32M100 126v32M67 158v32M133 158v32M100 190v32M67 222v32M133 222v32", "rgb(255 255 255 / .1)", 1.5)}<rect x="34" y="${floor}" width="132" height="130" fill="#33415f"/><rect x="34" y="${floor}" width="132" height="5" fill="#e9d3a0" opacity=".35"/><rect x="34" y="36" width="132" height="280" fill="url(#lamp)"/><path d="M50 36h40l66 290H66z" fill="url(#ray)"/><circle cx="140" cy="210" r="44" fill="url(#steam)"/><circle cx="58" cy="250" r="40" fill="url(#steam)"/></g>`;
+/** Drawings are 200 wide, on a card of 250. */
+const centred = (inside: string) => `<g transform="translate(25 0)">${inside}</g>`;
 const shadow = (y: number, r: number) => `<ellipse cx="102" cy="${y}" rx="${r}" ry="11" fill="url(#under)"/>`;
 
 /** In the hand at the right, around 160, 112. */
@@ -174,17 +176,23 @@ const ACES: Record<string, () => string> = {
 };
 
 function front(card: string) {
-    if (card === "X") return `${scene(212)}${shadow(244, 62)}${big(at(100, 192, 1.1, DUCK))}<g filter="url(#small)"><g transform="translate(115 144) rotate(6)"><path d="M0 0c-6-34-44-34-48-4 12-6 20 2 24 12z" fill="${RED}"/><path d="M0 0c6-34 44-34 48-4-12-6-20 2-24 12z" fill="${TEAL}"/><path d="M-26 10Q-22-34 0-46 22-34 26 10 0 0-26 10z" fill="${INK}"/>${dot(-48, -2, 6, SUN)}${dot(48, -2, 6, SUN)}${dot(0, -48, 6, SUN)}</g></g>${bubble(64, 140, 9)}${bubble(72, 118, 5)}<path d="M31 14l6 13 14 1-11 10 4 14-13-8-13 8 4-14-11-10 14-1z" fill="${RED}"/>`;
+    if (card === "X") return `<g transform="translate(25 0)">${scene(212)}${shadow(244, 62)}${big(at(100, 192, 1.1, DUCK))}<g filter="url(#small)"><g transform="translate(115 144) rotate(6)"><path d="M0 0c-6-34-44-34-48-4 12-6 20 2 24 12z" fill="${RED}"/><path d="M0 0c6-34 44-34 48-4-12-6-20 2-24 12z" fill="${TEAL}"/><path d="M-26 10Q-22-34 0-46 22-34 26 10 0 0-26 10z" fill="${INK}"/>${dot(-48, -2, 6, SUN)}${dot(48, -2, 6, SUN)}${dot(0, -48, 6, SUN)}</g></g>${bubble(64, 140, 9)}${bubble(72, 118, 5)}</g><path d="M31 14l6 13 14 1-11 10 4 14-13-8-13 8 4-14-11-10 14-1z" fill="${RED}"/>`;
     const name = card[0], rank = card.slice(1), colour = name === "H" || name === "D" ? RED : INK;
     const corner = `<g transform="translate(15 17) scale(.8)">${line(RANKS[rank], colour, 9)}</g>${mark(name, rank === "10" ? 33 : 31, 82, 26, colour)}`;
-    const corners = `${corner}<g transform="rotate(180 100 175)">${corner}</g>`;
-    if (PIPS[rank]) return corners + PIPS[rank].map(([x, y]) => mark(name, 100 + x * 26, 72 + y * 206, 37, colour, y > .5)).join("");
-    if (rank === "A") return scene(name === "S" ? 226 : name === "D" ? 208 : 262) + ACES[name]() + corners;
+    const corners = `${corner}<g transform="rotate(180 125 175)">${corner}</g>`;
+    if (PIPS[rank]) return corners + centred(PIPS[rank].map(([x, y]) => mark(name, 100 + x * 38, 70 + y * 210, 42, colour, y > .5)).join(""));
+    if (rank === "A") return centred(scene(name === "S" ? 226 : name === "D" ? 208 : 262) + ACES[name]()) + corners;
     const { skin, hair } = PEOPLE[name], prop = PROPS[("SHCD".indexOf(name) + { K: 0, Q: 2, J: 1 }[rank]!) % 4];
-    return scene(268) + shadow(310, 50) + bubble(64, 118, 6) + bubble(72, 104, 3.5) + (rank === "K" ? king(name, colour, skin, hair, prop) : rank === "Q" ? queen(name, colour, skin, hair, prop) : jack(colour, skin, hair, prop)) + corners;
+    return centred(scene(268) + shadow(310, 50) + bubble(64, 118, 6) + bubble(72, 104, 3.5) + (rank === "K" ? king(name, colour, skin, hair, prop) : rank === "Q" ? queen(name, colour, skin, hair, prop) : jack(colour, skin, hair, prop))) + corners;
 }
 
-const back = () => `<defs>${lit("small", 3.2)}<radialGradient id="lamp" cx=".25" cy=".12" r="1"><stop offset="0" stop-color="#ffe3a1" stop-opacity=".6"/><stop offset=".5" stop-color="#ffd58a" stop-opacity=".08"/><stop offset="1" stop-color="#1b1b48" stop-opacity=".5"/></radialGradient><pattern id="w" width="32" height="32" patternUnits="userSpaceOnUse" x="4" y="7">${[[0, 32], [32, 32], [16, 16], [0, 0], [32, 0]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="15" fill="${TEAL}" stroke="${AQUA}" stroke-opacity=".7" stroke-width="1.500"/>`).join("")}</pattern></defs><rect x="11" y="11" width="178" height="328" rx="12" fill="${TEAL}"/><rect x="11" y="11" width="178" height="328" rx="12" fill="url(#w)"/><rect x="11" y="11" width="178" height="328" rx="12" fill="url(#lamp)"/>${dot(100, 175, 50, PAPER)}${dot(100, 175, 44, "#3f7785")}${small(at(98, 173, .68, DUCK))}`;
+/** The duck alone in the tub, late, with one lamp on. */
+const back = () => `<defs>${lit("small", 3.2)}${lit("big", 9)}<clipPath id="in"><rect x="11" y="11" width="228" height="328" rx="11"/></clipPath>
+<linearGradient id="wall" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#4f8f95"/><stop offset=".6" stop-color="#2b5a73"/><stop offset="1" stop-color="#22395f"/></linearGradient>
+<radialGradient id="lamp" cx=".22" cy=".1" r=".85"><stop offset="0" stop-color="#ffe3a1" stop-opacity=".9"/><stop offset=".45" stop-color="#ffd58a" stop-opacity=".28"/><stop offset="1" stop-color="#ffd58a" stop-opacity="0"/></radialGradient>
+<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fb1b0"/><stop offset="1" stop-color="#24496b"/></linearGradient></defs>
+<g clip-path="url(#in)"><rect width="250" height="350" fill="url(#wall)"/><rect width="250" height="350" fill="url(#lamp)"/>
+<path d="M0 226q21-12 42 0t42 0 42 0 42 0 42 0 42 0v130H0z" fill="#3f7f8c"/>${big(at(122, 178, 1.24, DUCK))}<path d="M-10 238q21-12 42 0t42 0 42 0 42 0 42 0 42 0 42 0v120H-10z" fill="url(#deep)"/>${line("M-10 238q21-12 42 0t42 0 42 0 42 0 42 0 42 0 42 0", AQUA, 3)}${line("M52 272q12-7 24 0t24 0M146 292q12-7 24 0t24 0", "rgb(255 255 255 / .28)", 3)}</g>${bubble(190, 104, 12)}${bubble(172, 74, 7)}${bubble(200, 58, 4.5)}${bubble(48, 150, 7)}`;
 
 /** A CSS image of a card, `""` for the back. */
-export const bath = image(card => `<rect x="2" y="2" width="196" height="346" rx="17" fill="${PAPER}" stroke="#d8ccb4" stroke-width="3"/>${card ? front(card) : back()}`);
+export const bath = image(card => `<rect x="2" y="2" width="246" height="346" rx="17" fill="${PAPER}" stroke="#d8ccb4" stroke-width="3"/>${card ? front(card) : back()}`);

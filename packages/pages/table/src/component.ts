@@ -395,6 +395,13 @@ export class Table extends CustomElement {
         {
             if (spots.has(id)) continue;
             this.cards.delete(id);
+            // only the top of a pile is shown: this one got covered, it's still there
+            if (!less.some(pile => pile.id === element.dataset.pile))
+            {
+                element.style.zIndex = "0";
+                setTimeout(() => element.remove(), 420);
+                continue;
+            }
             // off to someone's hand, or under a pile
             const to = more.find(pile => pile.owner && pile.owner !== view.me) ?? more[0];
             this.gone(element, to && this.place(to, board));
@@ -417,7 +424,9 @@ export class Table extends CustomElement {
                 // comes from where a card went missing: the draw pile, or someone's hand
                 const from = less.find(other => own ? !other.owner : other.owner && other.owner !== view.me) ?? less[0] ?? view.piles.find(other => !other.owner);
                 const place = from && this.place(from, board);
-                if (place) Object.assign(element.style, { translate: `${place.x}px ${place.y}px`, scale: String(place.scale) });
+                // under the one that was taken: it was there all along
+                if (less.includes(pile)) Object.assign(element.style, { translate: `${spot.x}px ${spot.y}px`, rotate: `${spot.r.toFixed(2)}deg` });
+                else if (place) Object.assign(element.style, { translate: `${place.x}px ${place.y}px`, scale: String(place.scale) });
                 void element.offsetWidth;
             }
             element.show(card.face, card.up || (own && !!card.face));

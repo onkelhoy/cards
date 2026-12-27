@@ -2,7 +2,7 @@ import { image } from "./svg";
 
 // A drawn deck: cream paper, ink and coral, a bit of gold. Every card is its own small SVG, made when it's first shown.
 
-const W = 200, H = 350, MID = H / 2;
+const W = 250, H = 350, MID = H / 2;
 const PAPER = "#fbf3e2", INK = "#1f2a44", RED = "#d5402f", GOLD = "#e3a62f", BLUSH = "#ef8f7a", WHITE = "#fffaf0";
 
 const SHAPES: Record<string, string> = {
@@ -33,8 +33,10 @@ const PEOPLE: Record<string, { skin: string; hair: string }> = {
 
 const suit = (name: string, x: number, y: number, size: number, fill: string, turned = false) =>
     `<g fill="${fill}" transform="translate(${x} ${y})${turned ? " rotate(180)" : ""} scale(${size / 100}) translate(-50 -50)">${SHAPES[name]}</g>`;
-/** The top half as it is, and again upside down. */
-const twice = (half: string) => `${half}<g transform="rotate(180 ${W / 2} ${MID})">${half}</g>`;
+/** Drawings are 200 wide, this puts them in the middle. */
+const centred = (inside: string) => `<g transform="translate(${W / 2 - 100} 0)">${inside}</g>`;
+/** The top half as it is, and again upside down around `x`. */
+const twice = (half: string, x: number) => `${half}<g transform="rotate(180 ${x} ${MID})">${half}</g>`;
 const text = (what: string, x: number, y: number, size: number, fill: string, more = "") =>
     `<text x="${x}" y="${y}" font-family="Palatino, 'Palatino Linotype', 'Noto Serif', serif" font-weight="700" font-size="${size}" text-anchor="middle" fill="${fill}" ${more}>${what}</text>`;
 
@@ -64,7 +66,7 @@ function court(rank: string, name: string, colour: string) {
     };
     // clipped, so neither half reaches into the other
     return `<clipPath id="t"><rect x="46" y="30" width="108" height="${MID - 30}"/></clipPath>`
-        + twice(`<g clip-path="url(#t)">${figure[rank]}${crowns[rank]}</g>`)
+        + twice(`<g clip-path="url(#t)">${figure[rank]}${crowns[rank]}</g>`, 100)
         + `<path d="M46 ${MID}h108" stroke="${GOLD}" stroke-width="7"/><circle cx="100" cy="${MID}" r="15" fill="${PAPER}" stroke="${GOLD}" stroke-width="4"/>${suit(name, 100, MID, 17, colour)}`;
 }
 
@@ -72,12 +74,12 @@ function front(face: string) {
     if (face === "X")
     {
         const hat = `<path d="M100 88c-34-34-62-20-66 14 12-10 22-8 26 6l4 40h72l4-40c4-14 14-16 26-6-4-34-32-48-66-14z" fill="${RED}"/><path d="M100 88v60H64l-4-40c-4-14-14-16-26-6 4-34 32-48 66-14z" fill="${INK}"/><circle cx="34" cy="106" r="9" fill="${GOLD}"/><circle cx="166" cy="106" r="9" fill="${GOLD}"/><path d="M62 150h76" stroke="${GOLD}" stroke-width="10" stroke-linecap="round"/>`;
-        return paper(`${hat}<ellipse cx="100" cy="186" rx="34" ry="36" fill="#f6d7bd"/><circle cx="87" cy="180" r="4" fill="${INK}"/><circle cx="113" cy="180" r="4" fill="${INK}"/><path d="M82 196q18 20 36 0" fill="none" stroke="${RED}" stroke-width="5" stroke-linecap="round"/>${text("JOKER", 100, 282, 40, INK, `letter-spacing="3"`)}${["S", "H", "C", "D"].map((name, n) => suit(name, 55 + n * 30, 312, 20, n % 2 ? RED : INK)).join("")}`);
+        return paper(centred(`${hat}<ellipse cx="100" cy="186" rx="34" ry="36" fill="#f6d7bd"/><circle cx="87" cy="180" r="4" fill="${INK}"/><circle cx="113" cy="180" r="4" fill="${INK}"/><path d="M82 196q18 20 36 0" fill="none" stroke="${RED}" stroke-width="5" stroke-linecap="round"/>${text("JOKER", 100, 282, 40, INK, `letter-spacing="3"`)}${["S", "H", "C", "D"].map((name, n) => suit(name, 55 + n * 30, 312, 20, n % 2 ? RED : INK)).join("")}`));
     }
     const name = face[0], rank = face.slice(1), colour = name === "H" || name === "D" ? RED : INK;
     const corner = text(rank, 29, 50, 50, colour, rank === "10" ? `textLength="44" lengthAdjust="spacingAndGlyphs"` : "") + suit(name, 29, 72, 27, colour);
     let middle = "";
-    if (PIPS[rank]) middle = PIPS[rank].map(([x, y]) => suit(name, 100 + x * 25, 74 + y * (H - 148), 36, colour, y > .5)).join("");
+    if (PIPS[rank]) middle = PIPS[rank].map(([x, y]) => suit(name, 100 + x * 38, 70 + y * (H - 140), 42, colour, y > .5)).join("");
     else if (rank === "A")
     {
         const rays = Array.from({ length: 16 }, (_, n) => `<path d="M100 ${MID - 74}v-${n % 2 ? 9 : 16}" stroke="${GOLD}" stroke-width="5" stroke-linecap="round" transform="rotate(${n * 22.5} 100 ${MID})"/>`).join("");
@@ -86,15 +88,15 @@ function front(face: string) {
         if (name === "S") middle += text("HENRY", 100, MID + 7, 17, GOLD, `letter-spacing="1"`) + text("PAP", 100, MID + 24, 14, GOLD, `letter-spacing="2"`);
     }
     else middle = court(rank, name, colour);
-    return paper(middle + twice(corner));
+    return paper(centred(middle) + twice(corner, W / 2));
 }
 
 function back() {
     const names = ["S", "H", "C", "D"];
     let pattern = "";
-    for (let row = 0; row < 9; row++) for (let col = 0; col < 5; col++) pattern += suit(names[(row + col) % 4], 36 + col * 32, 47 + row * 32, 17, (row + col) % 2 ? RED : "#3a4a72");
+    for (let row = 0; row < 9; row++) for (let col = 0; col < 7; col++) pattern += suit(names[(row + col) % 4], 29 + col * 32, 47 + row * 32, 17, (row + col) % 2 ? RED : "#3a4a72");
     return `<rect x="2" y="2" width="${W - 4}" height="${H - 4}" rx="16" fill="${PAPER}" stroke="#cdbb98" stroke-width="3"/><rect x="12" y="12" width="${W - 24}" height="${H - 24}" rx="10" fill="${INK}"/><rect x="18" y="18" width="${W - 36}" height="${H - 36}" rx="7" fill="none" stroke="${GOLD}" stroke-width="2.500"/>${pattern}`
-        + `<circle cx="100" cy="${MID}" r="43" fill="${INK}"/><circle cx="100" cy="${MID}" r="38" fill="${GOLD}"/><circle cx="100" cy="${MID}" r="32" fill="none" stroke="${INK}" stroke-width="2"/>${text("H", 100, MID + 17, 48, INK)}`;
+        + `<circle cx="125" cy="${MID}" r="43" fill="${INK}"/><circle cx="125" cy="${MID}" r="38" fill="${GOLD}"/><circle cx="125" cy="${MID}" r="32" fill="none" stroke="${INK}" stroke-width="2"/>${text("H", 125, MID + 17, 48, INK)}`;
 }
 
 /** A CSS image of a card, `""` for the back. */

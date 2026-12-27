@@ -18,7 +18,7 @@ function tilt(card: string, pile: string, most: number) {
 }
 
 /** Height of a card for its width. */
-export const TALL = 7 / 4;
+export const TALL = 7 / 5;
 const GAP = 8;
 const LABEL = 16;
 /** Less than this much of a card showing can't be read or hit: the hand takes another row. */
@@ -46,7 +46,7 @@ export function layout(view: View, width: number, height: number, order: (pile: 
     const tall = (card: number) => heights(card).reduce((sum, h) => sum + h + GAP, GAP) + handHeight(card);
 
     const widest = Math.max(1, ...rows.map(row => row.length));
-    let card = Math.min(96, (width - GAP * (widest + 1)) / Math.max(widest, 4.5));
+    let card = Math.min(116, (width - GAP * (widest + 1)) / Math.max(widest, 4.5));
     while (card > 30 && tall(card) > height) card -= 1;
     card = Math.floor(card);
 

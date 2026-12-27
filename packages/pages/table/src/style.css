@@ -296,7 +296,7 @@ cd-card.gone {
 }
 
 .sheet .peek cd-card {
-    --cd-card: 54px;
+    --cd-card: 60px;
     position: relative;
     pointer-events: none;
 }

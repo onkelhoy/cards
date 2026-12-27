@@ -1,7 +1,8 @@
 :host {
     display: block;
     inline-size: var(--cd-card, 64px);
-    aspect-ratio: 4 / 7;
+    /* a poker card */
+    aspect-ratio: 5 / 7;
     perspective: 600px;
 }
 
@@ -30,7 +31,7 @@
 
 /* the drawn deck: one image for each card */
 :host([drawn]) .side {
-    border-radius: 8% / 4.6%;
+    border-radius: 7% / 5%;
     background-position: 0 0;
     background-size: 100% 100%;
     image-rendering: auto;
