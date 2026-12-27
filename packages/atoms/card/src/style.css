@@ -28,6 +28,14 @@
     image-rendering: pixelated;
 }
 
+/* the drawn deck: one image for each card */
+:host([drawn]) .side {
+    border-radius: 8% / 4.6%;
+    background-position: 0 0;
+    background-size: 100% 100%;
+    image-rendering: auto;
+}
+
 .front {
     transform: rotateY(180deg);
 }

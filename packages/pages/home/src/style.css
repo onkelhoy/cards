@@ -1,10 +1,13 @@
+/* one screen of green light, with the credit at the bottom */
 :host {
     display: grid;
+    grid-template-rows: 1fr auto;
     place-items: center;
+    gap: 16px;
     box-sizing: border-box;
     min-block-size: 100dvh;
     padding: 24px;
-    background: #1f5c3f;
+    background: radial-gradient(circle at 50% 38%, #2c7a55, #1f5c3f 45%, #143f2b);
     color: white;
     color-scheme: light;
 }
@@ -69,4 +72,101 @@ cd-share {
     padding: 10px 12px;
     border-radius: 8px;
     background: #7c1d1d;
+}
+
+/* ------------------------------------------------ the hand */
+
+.fan {
+    --cd-card: clamp(64px, 20vw, 92px);
+    position: relative;
+    block-size: calc(var(--cd-card) * 1.95 + 34px);
+    margin-block-end: 8px;
+    border: 0;
+    border-radius: 16px;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.fan span {
+    position: absolute;
+    inset: auto 0 0;
+    color: rgb(255 255 255 / .75);
+    font: inherit;
+    font-size: 14px;
+}
+
+.fan.away {
+    display: none;
+}
+
+.fan:focus-visible {
+    outline: 3px solid #ffd75e;
+    outline-offset: 4px;
+}
+
+/* held at the bottom, like in a hand */
+.fan cd-card {
+    --turn: calc(var(--n) * 13deg);
+    position: absolute;
+    inset: 8px auto auto calc(50% - var(--cd-card) / 2);
+    transform-origin: 50% 130%;
+    rotate: var(--turn);
+    transition: translate .3s cubic-bezier(.22, 1.3, .36, 1);
+    animation: deal .7s calc((var(--n) + 2) * 70ms) cubic-bezier(.22, 1.18, .36, 1) backwards;
+}
+
+@media (hover: hover) {
+    .fan cd-card:hover {
+        translate: calc(var(--n) * 5px) -14px;
+    }
+}
+
+.fan:active cd-card {
+    translate: 0 6px;
+}
+
+@keyframes deal {
+    from { translate: 0 60vh; rotate: 40deg; }
+}
+
+/* ------------------------------------------------ the credit */
+
+footer {
+    padding-block-end: env(safe-area-inset-bottom);
+    color: rgb(255 255 255 / .8);
+    font-size: 15px;
+}
+
+footer strong {
+    color: white;
+}
+
+.suits i {
+    display: inline-block;
+    margin-inline-start: 4px;
+    font-style: normal;
+    animation: hop 4s ease-in-out infinite;
+}
+
+.suits i:nth-child(even) {
+    color: #ff9080;
+}
+
+.suits i:nth-child(2) { animation-delay: .15s; }
+.suits i:nth-child(3) { animation-delay: .3s; }
+.suits i:nth-child(4) { animation-delay: .45s; }
+
+@keyframes hop {
+    0%, 14%, 100% { translate: 0 0; }
+    7% { translate: 0 -7px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fan cd-card,
+    .suits i {
+        animation: none;
+        transition: none;
+    }
 }

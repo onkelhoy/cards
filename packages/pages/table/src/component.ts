@@ -1,7 +1,7 @@
 import { CustomElement } from "@papit/web-component";
 import { canDraw, hasGoals, nameOf, nextPlace, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
 import "@cards/card";
-import type { Card } from "@cards/card";
+import { DECKS, deckName, nextDeck, setDeck, type Card } from "@cards/card";
 import "@cards/share";
 import type { Share } from "@cards/share";
 import "@papit/dialog";
@@ -553,6 +553,7 @@ export class Table extends CustomElement {
             }
         }
         if (!this.rules && !hasGoals(view.preset) && view.phase === "play" && this.me?.dealt) items.push(item("I won!", { type: "won" }));
+        items.push(item(`Cards: ${DECKS.find(deck => deck.id === deckName())!.name}, change to ${nextDeck().name}`, () => setDeck(nextDeck().id)));
         items.push(item("Leave", () => this.dispatchEvent(new CustomEvent("leave"))));
         this.$(".actions").replaceChildren(...items);
         this.$(".notes").replaceChildren(...Object.entries(view.preset.notes ?? {}).flatMap(([card, text]) => {
