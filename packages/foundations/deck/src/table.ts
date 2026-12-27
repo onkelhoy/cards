@@ -1,3 +1,4 @@
+import { hasGoals, solved } from "./patience";
 import { faces, random, shuffle, type Random } from "./cards";
 import { referee } from "./rules";
 import type { Action, Card, Pile, PileDef, Preset, Seat, State, View } from "./types";
@@ -127,6 +128,8 @@ function deal(state: State, rnd: Random) {
     state.last = null;
     state.starter = nextSeat(state, state.starter);
     state.phase = preset.ready ? "setup" : "play";
+    state.began = preset.ready ? null : Date.now();
+    state.took = null;
     state.turn = preset.turns && !preset.ready ? state.starter : null;
     say(state, preset.ready ? "Arrange your cards, then press ready" : "Dealt");
 }
@@ -136,6 +139,7 @@ export function maybeStart(state: State) {
     const seats = playing(state).filter(seat => seat.here);
     if (state.phase !== "setup" || !seats.length || !seats.every(seat => seat.ready)) return;
     state.phase = "play";
+    state.began = Date.now();
     state.turn = state.preset.turns ? state.starter : null;
     say(state, state.turn ? `${seatName(state, state.turn)} starts` : "Go!");
 }
@@ -209,6 +213,12 @@ function free(state: State, me: string, action: Action, rnd: Random) {
  * Everything here can come from another machine, so nothing in it is trusted.
  */
 export function act(before: State, me: string, action: Action, { host = false, rnd = random as Random } = {}): State {
+    const state = step(before, me, action, host, rnd);
+    if (state.phase === "over" && before.phase !== "over") state.took = state.began ? Date.now() - state.began : null;
+    return state;
+}
+
+function step(before: State, me: string, action: Action, host: boolean, rnd: Random): State {
     const state = structuredClone(before);
     state.rev++;
     const seat = state.seats.find(other => other.id === me) ?? refuse("You're not at the table");
@@ -237,7 +247,7 @@ export function act(before: State, me: string, action: Action, { host = false, r
             state.preset = action.preset;
             state.decks = Math.min(8, Math.max(1, Math.floor(action.decks) || 1));
             state.strict = !!action.preset.rules;
-            Object.assign(state, { phase: "wait", piles: [], turn: null, starter: null, last: null, out: [] });
+            Object.assign(state, { phase: "wait", piles: [], turn: null, starter: null, last: null, out: [], began: null, took: null });
             for (const other of state.seats) Object.assign(other, { ready: false, dealt: false });
             return state;
     }
@@ -252,7 +262,18 @@ export function act(before: State, me: string, action: Action, { host = false, r
         maybeStart(state);
     }
     else if (state.strict && state.preset.rules) referee(state, me, action);
-    else free(state, me, action, rnd);
+    else
+    {
+        if (state.phase === "over") refuse("This round is over");
+        const won = action.type === "won";
+        if (won && state.phase !== "play") refuse("The game isn't running");
+        if (!won) free(state, me, action, rnd);
+        if (won || (hasGoals(state.preset) && solved(state)))
+        {
+            Object.assign(state, { phase: "over", turn: null, last: null, out: [me] });
+            say(state, `${seat.name} ${won ? "won" : "did it"}!`);
+        }
+    }
     return state;
 }
 
@@ -263,6 +284,7 @@ export function viewOf(state: State, me: string, host: string): View {
     const { rev, preset, decks, strict, phase, turn, last, note } = state;
     return {
         rev, preset, decks, strict, phase, turn, last, note, me, host,
+        clock: state.took ?? (state.began ? Date.now() - state.began : null),
         seats: state.seats.map(({ key, peer, ...seat }) => ({ ...seat, out: state.out.indexOf(seat.id) + 1 })),
         piles: state.piles.map(pile => {
             const def = defOf(state, pile);

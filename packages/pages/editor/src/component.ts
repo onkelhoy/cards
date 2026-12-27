@@ -110,7 +110,7 @@ export class Editor extends CustomElement {
         const draft = structuredClone(this.draft);
         let n = 1;
         while (draft.piles.some(pile => pile.id === `p${n}`)) n++;
-        draft.piles.push({ id: `p${n}`, name: `Pile ${n}`, layout: "stack", down: 0, up: 0, row: this.current?.row ?? 0, lands: "up", tap: "", back: false, role: "" });
+        draft.piles.push({ id: `p${n}`, name: `Pile ${n}`, layout: "stack", down: 0, up: 0, row: this.current?.row ?? 0, lands: "up", tap: "", back: false, goal: false, role: "" });
         this.pile = `p${n}`;
         this.change(draft);
     }
@@ -223,7 +223,7 @@ export class Editor extends CustomElement {
 
     private pileSettings(pile: PileDraft) {
         const others = this.draft.piles.filter(other => other.id !== pile.id).map((other): [string, string] => [other.id, other.name || other.id]);
-        const fixed = pile.role === "draw";
+        const { draft } = this, fixed = pile.role === "draw";
         return html`
             <div class="box">
                 ${this.words("pile.name", "Name", LIMITS.name)}
@@ -238,6 +238,7 @@ export class Editor extends CustomElement {
                     ${pile.down === "rest" ? "" : this.stepper("pile.down", "Starts face down")}
                     ${this.stepper("pile.up", "Starts face up")}
                     ${this.choice("pile.lands", "New cards land", [["up", "Face up"], ["down", "Face down"], ["same", "As they were"]])}
+                    ${draft.climb.on ? "" : this.toggle("pile.goal", "Ace to king in one suit")}
                     ${this.choice("pile.tap", "A tap moves the top card to", [["", "Nothing"], ["hand", "My hand"], ...others])}
                     ${pile.tap && pile.tap !== "hand" ? this.toggle("pile.back", "When empty, turn that pile back") : ""}
                 `}

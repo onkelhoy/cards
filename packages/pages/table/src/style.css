@@ -98,6 +98,8 @@ header {
 }
 
 .board {
+    /* the cards stack among themselves, not over the win screen */
+    isolation: isolate;
     position: relative;
     flex: 1;
     min-block-size: 0;
@@ -279,8 +281,120 @@ cd-card.gone {
     margin-inline-start: -30px;
 }
 
+.clock {
+    margin-inline-start: auto;
+    padding-inline: 10px;
+    align-self: center;
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* an ace goes here */
+.pile.goal::after {
+    content: "A";
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: rgb(255 255 255 / .22);
+    font-size: calc(var(--cd-card) * .6);
+}
+
+.win {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: rgb(0 0 0 / .45);
+    animation: fade .3s ease-out;
+}
+
+.win-box {
+    display: grid;
+    gap: 12px;
+    justify-items: center;
+    box-sizing: border-box;
+    inline-size: min(88vw, 22rem);
+    padding: 28px 20px 20px;
+    border-radius: 18px;
+    background: white;
+    color: #111;
+    text-align: center;
+    animation: pop .5s cubic-bezier(.2, 1.4, .4, 1);
+}
+
+.win-box :is(h2, p, ol) {
+    margin: 0;
+}
+
+.win-box h2 {
+    font-size: 30px;
+}
+
+.win-box .time {
+    font-size: 48px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.win-box ol {
+    text-align: start;
+    line-height: 1.7;
+}
+
+.win-buttons {
+    display: grid;
+    gap: 8px;
+    inline-size: 100%;
+    margin-block-start: 8px;
+}
+
+.win-buttons button {
+    min-block-size: 48px;
+    border-radius: 10px;
+    background: #eaeaea;
+}
+
+.win-buttons button.main {
+    background: #1f5c3f;
+    color: white;
+    font-weight: 700;
+}
+
+.win-buttons :focus-visible {
+    outline-color: #0b57d0;
+}
+
+.suit {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    z-index: 1;
+    color: white;
+    font-size: 34px;
+    pointer-events: none;
+}
+
+.suit.red {
+    color: #ff5a5a;
+}
+
+@keyframes fade {
+    from { opacity: 0; }
+}
+
+@keyframes pop {
+    from { opacity: 0; scale: .7; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     cd-card {
         transition: none;
+    }
+
+    .win,
+    .win-box {
+        animation: none;
     }
 }

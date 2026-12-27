@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { act, cleanDraft, faces, newDraft, sameGame, toPreset, fits, newTable, playable, PRESETS, rankOf, sit, viewOf } from "@cards/deck";
+import { act, cleanDraft, hasGoals, nextPlace, faces, newDraft, sameGame, toPreset, fits, newTable, playable, PRESETS, rankOf, sit, viewOf } from "@cards/deck";
 
 const preset = id => PRESETS.find(other => other.id === id);
 function seeded(seed) {
@@ -264,4 +264,52 @@ test("drafts: the same game under another name is the same game", () => {
     const { draft } = preset("skitgubbe");
     assert.ok(sameGame(draft, { ...draft, id: "other", name: "Vändtia", author: "Ada" }));
     assert.ok(!sameGame(draft, { ...draft, hand: 4 }) && !sameGame(newDraft(), draft));
+});
+
+/** A solitaire with exactly these cards. */
+function patience(piles) {
+    let { state, seats: [me] } = table("solitaire", 1);
+    state = act(state, me, { type: "deal" }, { host: true });
+    let n = 0;
+    for (const other of state.piles) other.cards = (piles[other.id] ?? []).map(face => ({ id: `y${n++}`, face: face.replace("-", ""), up: !face.startsWith("-") }));
+    const id = face => state.piles.flatMap(other => other.cards).find(card => card.face === face).id;
+    const tap = (face, came) => nextPlace(viewOf(state, me, me), id(face), came)?.to ?? null;
+    const go = (face, to) => state = act(state, me, { type: "move", to, cards: [id(face)] });
+    return { tap, go, get state() { return state; } };
+}
+
+test("solitaire: a tap knows where a card goes", () => {
+    const { tap, go } = patience({ t1: ["SA"], t2: ["-D9", "S2"], t3: ["H3"], t4: ["CK"], t5: ["DQ", "CJ"], t7: ["H2"], waste: ["D3"] });
+    assert.equal(tap("SA"), "up1", "an ace goes to an empty goal");
+    go("SA", "up1");
+    assert.equal(tap("S2"), "up1", "a two on its ace");
+    assert.equal(tap("H2"), null, "not on another suit's ace");
+    go("S2", "up1");
+    assert.equal(tap("S2", "t2"), "t2", "back to where it came from, onto the face down one");
+    assert.equal(tap("S2"), "t3", "or on what it fits when that's not known");
+    assert.equal(tap("S2", "waste"), null, "from the pile it stays up");
+    assert.equal(tap("SA", "t1"), null, "only the top one comes back");
+    assert.equal(tap("DQ"), "t4", "a run goes together");
+    assert.equal(tap("CK"), null, "a king at the bottom stays");
+});
+
+test("solitaire: done when every suit is up, with the time it took", () => {
+    const suit = (s, cut = 0) => ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"].slice(0, 13 - cut).map(r => s + r);
+    const game = patience({ up1: suit("S"), up2: suit("H"), up3: suit("C"), up4: suit("D", 1), t1: ["DK"] });
+    assert.equal(game.state.phase, "play");
+    assert.equal(game.tap("DK"), "up4");
+    game.go("DK", "up4");
+    assert.equal(game.state.phase, "over");
+    assert.equal(typeof game.state.took, "number");
+    assert.throws(() => game.go("DK", "t1"), /over/);
+    assert.ok(hasGoals(preset("solitaire")) && !hasGoals(preset("skitgubbe")));
+});
+
+test("a plain deck: whoever says so won, not with the rules on", () => {
+    let { state, seats } = table("deck", 2);
+    state = act(state, seats[0], { type: "deal" }, { host: true });
+    state = act(state, seats[1], { type: "won" });
+    assert.deepEqual([state.phase, state.out], ["over", [seats[1]]]);
+    const game = scene({ hands: [["S3"], ["S4"]] });
+    assert.throws(() => game.does(0, "won"));
 });

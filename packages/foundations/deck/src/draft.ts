@@ -17,6 +17,8 @@ export type PileDraft = {
     tap: string;
     /** Empty: a tap turns the `tap` pile over and back onto this one. */
     back: boolean;
+    /** From ace to king in one suit. All of them full: done. */
+    goal: boolean;
     /** What the rules use it for. */
     role: Role | "";
 };
@@ -48,7 +50,7 @@ export type Draft = {
 export const LIMITS = { decks: 4, jokers: 4, max: 8, hand: 13, front: 6, piles: 16, cards: 20, rows: 3, name: 24, note: 80 };
 const LETTERS = "abcdef";
 
-const pile = (id: string, name: string, more: Partial<PileDraft> = {}): PileDraft => ({ id, name, layout: "stack", down: 0, up: 0, row: 0, lands: "up", tap: "", back: false, role: "", ...more });
+const pile = (id: string, name: string, more: Partial<PileDraft> = {}): PileDraft => ({ id, name, layout: "stack", down: 0, up: 0, row: 0, lands: "up", tap: "", back: false, goal: false, role: "", ...more });
 
 const ROLES: Record<Role, PileDraft> = {
     draw: pile("draw", "Draw", { down: "rest", lands: "down", tap: "hand", role: "draw" }),
@@ -77,7 +79,7 @@ const solitaire: Draft = {
     piles: [
         pile("draw", "Draw", { down: "rest", lands: "same", tap: "waste", back: true }),
         pile("waste", ""),
-        ...[1, 2, 3, 4].map(n => pile(`up${n}`, "")),
+        ...[1, 2, 3, 4].map(n => pile(`up${n}`, "", { goal: true })),
         ...[1, 2, 3, 4, 5, 6, 7].map(n => pile(`t${n}`, "", { layout: "down", row: 1, lands: "same", down: n - 1, up: 1 })),
     ],
 };
@@ -93,6 +95,7 @@ export function toPreset(draft: Draft): Preset {
     const piles: PileDef[] = [
         ...draft.piles.map((one): PileDef => ({
             id: one.id, name: one.name, owner: "table", layout: one.layout, row: one.row,
+            ...(one.goal ? { goal: true } : {}),
             ...(one.lands === "same" ? {} : { lands: one.lands }),
             ...(one.tap && (one.tap !== "hand" || hand) ? { tap: { to: one.tap, ...(one.back && one.tap !== "hand" ? { back: true } : {}) } } : {}),
         })),
@@ -162,7 +165,7 @@ export function cleanDraft(raw: unknown): Draft | null {
             id, name: text(entry.name, LIMITS.name), layout: one(entry.layout, ["stack", "fan", "down"]),
             down: entry.down === "rest" ? "rest" : whole(entry.down, 0, LIMITS.cards), up: whole(entry.up, 0, LIMITS.cards),
             row: whole(entry.row, 0, LIMITS.rows - 1), lands: one(entry.lands, ["up", "down", "same"]),
-            tap: String(entry.tap ?? ""), back: !!entry.back, role: on ? one(entry.role, ["", "draw", "play", "gone"]) : "",
+            tap: String(entry.tap ?? ""), back: !!entry.back, goal: !on && !!entry.goal, role: on ? one(entry.role, ["", "draw", "play", "gone"]) : "",
         }];
     });
     // the rules can't do without these three

@@ -1,5 +1,5 @@
 import { CustomElement } from "@papit/web-component";
-import { nameOf, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
+import { hasGoals, nameOf, nextPlace, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
 import "@cards/card";
 import type { Card } from "@cards/card";
 import "@cards/share";
@@ -19,6 +19,12 @@ type Drag = {
     on: boolean;
     /** Where each card is now: they follow the finger, the ones behind a little later. */
     at: { x: number; y: number; r: number }[];
+};
+
+const RAIN = 48;
+const time = (ms: number) => {
+    const seconds = Math.floor(ms / 1000), minutes = Math.floor(seconds / 60);
+    return `${minutes >= 60 ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}` : minutes}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
 const DRAG_FROM = 8;
@@ -62,6 +68,15 @@ export class Table extends CustomElement {
     private frame = 0;
     /** Cards per pile the last time, to see where a new one came from. */
     private counts = new Map<string, number>();
+    /** The fastest so far (ms), for games against the clock. */
+    best: number | null = null;
+    /** Where the cards on the goals came from. */
+    private came = new Map<string, string>();
+    /** The clock of the last view, and when that was. */
+    private clock = { ms: 0, at: 0 };
+    private tick: ReturnType<typeof setInterval> | undefined;
+    /** The win screen was put away to look at the table. */
+    private looked = false;
     private nopeTimer: ReturnType<typeof setTimeout> | undefined;
     private resize = new ResizeObserver(() => this.paint());
 
@@ -72,8 +87,23 @@ export class Table extends CustomElement {
             const before = this.holder(id)?.id;
             if (view?.piles.find(pile => pile.cards.some(card => card.id === id))?.id !== before) this.held.delete(id);
         }
+        if (view) this.remember(view);
         this._view = view;
         this.paint();
+        this.finish();
+    }
+
+    private remember(view: View) {
+        for (const pile of view.piles)
+        {
+            if (!view.preset.piles.find(def => def.id === pile.def)?.goal) continue;
+            for (const card of pile.cards)
+            {
+                const before = this.holder(card.id);
+                if (before && before.id !== pile.id) this.came.set(card.id, before.id);
+            }
+        }
+        this.clock = { ms: view.clock ?? 0, at: performance.now() };
     }
 
     get invite() { return this._invite; }
@@ -107,10 +137,12 @@ export class Table extends CustomElement {
             <header>
                 <button class="menu" aria-label="Menu">≡</button>
                 <div class="seats"></div>
+                <span class="clock" aria-hidden="true" hidden></span>
             </header>
             <p class="note" role="status"></p>
             <div class="board">
             </div>
+            <div class="win" hidden></div>
             <div class="bar"></div>
             <pap-dialog class="menu-sheet" header="Table" close-outside-click>
                 <div class="sheet"><cd-share no-scan hidden></cd-share><div class="sheet actions"></div><dl class="notes"></dl></div>
@@ -140,6 +172,8 @@ export class Table extends CustomElement {
         cancelAnimationFrame(this.frame);
         clearTimeout(this.heldTimer);
         clearTimeout(this.nopeTimer);
+        clearInterval(this.tick);
+        this.tick = undefined;
     }
 
     private $<T extends HTMLElement = HTMLElement>(selector: string) { return this.shadowRoot!.querySelector<T>(selector)!; }
@@ -202,6 +236,104 @@ export class Table extends CustomElement {
         this.paintCards(view, board);
     }
 
+    // ------------------------------------------------------------------ the clock and the end
+
+    private showClock = () => {
+        const { ms, at } = this.clock, running = this._view?.phase === "play";
+        this.$(".clock").textContent = time(running ? ms + performance.now() - at : ms);
+    };
+
+    private finish() {
+        const view = this._view, win = this.shadowRoot?.querySelector<HTMLElement>(".win");
+        if (!win) return;
+        const against = !!view && hasGoals(view.preset) && view.phase !== "wait";
+        this.$(".clock").hidden = !against;
+        clearInterval(this.tick);
+        if (against)
+        {
+            this.showClock();
+            if (view.phase === "play") this.tick = setInterval(this.showClock, 1000);
+        }
+        if (view?.phase !== "over")
+        {
+            win.hidden = true;
+            this.looked = false;
+            return;
+        }
+        if (this.looked) return;
+
+        const seats = view.seats.filter(seat => seat.dealt), out = seats.filter(seat => seat.out).sort((a, b) => a.out - b.out), last = seats.filter(seat => !seat.out);
+        const me = this.me, mine = me?.out ?? 0;
+        const loser = !!view.preset.rules && out.length > 0 && last.length === 1;
+        const lost = loser && last[0] === me;
+        const title = against && out.length ? "You did it!"
+            : mine === 1 ? "You won!"
+            : lost ? `You're the ${view.preset.name.toLowerCase()}!`
+            : mine ? `You came number ${mine}`
+            : out.length ? `${out[0].name} won!` : "This round is over";
+
+        const fresh = win.hidden, box = document.createElement("div");
+        box.className = "win-box";
+        const head = document.createElement("h2");
+        head.textContent = title;
+        box.append(head);
+        if (against && view.clock)
+        {
+            const now = document.createElement("p"), best = document.createElement("p");
+            now.className = "time";
+            now.textContent = time(view.clock);
+            best.textContent = !this.best ? "Your first time, now beat it" : view.clock < this.best ? `New best time! Before: ${time(this.best)}` : `Best time: ${time(this.best)}`;
+            box.append(now, best);
+        }
+        else if (loser)
+        {
+            const list = document.createElement("ol");
+            for (const seat of [...out, ...last])
+            {
+                const line = document.createElement("li");
+                line.textContent = seat === me ? "You" : seat.name;
+                if (seat === last[0]) line.append(`, the ${view.preset.name.toLowerCase()}`);
+                list.append(line);
+            }
+            box.append(list);
+        }
+        const buttons = document.createElement("div");
+        buttons.className = "win-buttons";
+        if (this.hosting) buttons.append(
+            button("Play again", () => this.act({ type: "deal" }), "main"),
+            button("Change game", () => this.act({ type: "setup", preset: view.preset, decks: view.decks })),
+        );
+        buttons.append(button("See the table", () => { this.looked = true; win.hidden = true; }));
+        box.append(buttons);
+        win.replaceChildren(box);
+        win.hidden = false;
+        if (!fresh) return;
+        buttons.querySelector("button")!.focus({ preventScroll: true });
+        if (out.length && !lost) this.rain(win);
+    }
+
+    /** Suits all over, the way a won solitaire should feel. */
+    private rain(win: HTMLElement) {
+        buzz([30, 60, 30, 60, 80]);
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const { clientWidth: width, clientHeight: height } = win;
+        for (let n = 0; n < RAIN; n++)
+        {
+            const suit = document.createElement("span");
+            suit.className = n % 2 ? "suit red" : "suit";
+            suit.textContent = "♠♥♣♦"[n % 4];
+            win.prepend(suit);
+            const side = (Math.random() - .5) * width * 1.3, peak = -height * (.25 + Math.random() * .3), spin = (Math.random() - .5) * 900;
+            const size = .7 + Math.random() * 1.1;
+            // up out of the middle, then down past the edge
+            suit.animate([
+                { transform: `translate(0, 0) rotate(0deg) scale(.2)`, easing: "cubic-bezier(.1, .7, .4, 1)" },
+                { transform: `translate(${side * .55}px, ${peak}px) rotate(${spin * .4}deg) scale(${size})`, offset: .35, easing: "cubic-bezier(.5, 0, .9, .6)" },
+                { transform: `translate(${side}px, ${height * .65}px) rotate(${spin}deg) scale(${size})` },
+            ], { duration: 1900 + Math.random() * 1300, delay: Math.random() * 350, fill: "both" }).finished.then(() => suit.remove(), () => suit.remove());
+        }
+    }
+
     private paintPiles(view: View, board: HTMLElement) {
         const { piles } = this.spots!;
         for (const [id, element] of this.piles) if (!piles.has(id)) { element.remove(); this.piles.delete(id); }
@@ -218,7 +350,7 @@ export class Table extends CustomElement {
                 this.piles.set(id, element);
             }
             const hand = this.def(pile).layout === "hand";
-            element.className = `pile${hand ? " hand" : ""}`;
+            element.className = `pile${hand ? " hand" : ""}${this.def(pile).goal ? " goal" : ""}`;
             Object.assign(element.style, { translate: `${box.x}px ${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
             const label = !pile.owner && this.def(pile).layout !== "down" && (name || pile.count > 1) ? `${name} ${pile.count || ""}`.trim() : pile.owner ? name : "";
             element.firstElementChild!.textContent = label;
@@ -382,6 +514,7 @@ export class Table extends CustomElement {
                 items.push(label);
             }
         }
+        if (!this.rules && !hasGoals(view.preset) && view.phase === "play" && this.me?.dealt) items.push(item("I won!", { type: "won" }));
         items.push(item("Leave", () => this.dispatchEvent(new CustomEvent("leave"))));
         this.$(".actions").replaceChildren(...items);
         this.$(".notes").replaceChildren(...Object.entries(view.preset.notes ?? {}).flatMap(([card, text]) => {
@@ -488,6 +621,16 @@ export class Table extends CustomElement {
         const top = pile.cards[pile.cards.length - 1] === card;
         if (!rules && !card.face && top && !pile.owner) return this.act({ type: "flip", pile: pile.id });
 
+        // against the clock a tap plays the card: up, to the next column, or back down
+        if (hasGoals(view.preset) && card.face)
+        {
+            if (twice || view.phase !== "play") return;
+            const next = nextPlace(view, id, this.came.get(id));
+            if (!next) return this.shake(id);
+            this.picked = new Set(next.cards);
+            return this.send(next.to);
+        }
+
         const group = this.along(id, pile);
         const had = this.picked.has(id);
         // with rules only the same rank goes together
@@ -495,6 +638,12 @@ export class Table extends CustomElement {
         if (!had && !rules && def.layout === "down") this.picked.clear();
         for (const other of group) had ? this.picked.delete(other) : this.picked.add(other);
         this.paint();
+    }
+
+    /** Nowhere to go. */
+    private shake(id: string) {
+        buzz(20);
+        this.cards.get(id)?.animate([0, -5, 5, -3, 3, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 260 });
     }
 
     private rank(id: string) {

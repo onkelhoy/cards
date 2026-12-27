@@ -1,5 +1,5 @@
-import { newDraft, PRESETS, toPreset, type Action, type Draft } from "@cards/deck";
-import { cleanName, clearInvite, loadGames, loadName, receiveGame, removeGame, saveGame, saveName, Session } from "@cards/net";
+import { hasGoals, newDraft, PRESETS, toPreset, type Action, type Draft } from "@cards/deck";
+import { cleanName, clearInvite, bestTime, loadGames, loadName, receiveGame, removeGame, saveGame, saveName, saveTime, Session } from "@cards/net";
 import "@cards/home";
 import type { Home } from "@cards/home";
 import "@cards/lobby";
@@ -37,6 +37,7 @@ export async function startApp(root: HTMLElement = document.body) {
 
     let session: Session | null = null;
     let kept: unknown = null;
+    let timed = false;
     let wake: WakeLockSentinel | null = null;
 
     const wait = (message: string | null) => {
@@ -62,6 +63,14 @@ export async function startApp(root: HTMLElement = document.body) {
             if (mine !== session) return;
             table.invite = mine.code && mine.link ? { code: mine.code, link: mine.link } : null;
             lobby.invite = table.invite;
+            if (hasGoals(view.preset))
+            {
+                const over = view.phase === "over" && !!view.clock, { id } = view.preset;
+                // once: the view comes again for other reasons
+                if (over && !timed) table.best = saveTime(id, view.decks, view.clock!);
+                else if (!over) table.best = bestTime(id, view.decks);
+                timed = over;
+            }
             lobby.view = table.view = view;
             // someone joining doesn't take me out of the game I'm making
             if (view.phase !== "wait" || editor.hidden) show(view.phase === "wait" ? lobby : table);

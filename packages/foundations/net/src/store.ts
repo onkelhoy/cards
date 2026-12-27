@@ -53,6 +53,8 @@ export function saveGame(draft: Draft, mine = true) {
     if (at < 0) games.push({ draft, mine });
     else games[at] = { draft, mine };
     write(device, GAMES, games);
+    // another game now, its times don't count any more
+    if (mine) write(device, BEST, Object.fromEntries(Object.entries(times()).filter(([key]) => !key.startsWith(draft.id))));
 }
 
 export const removeGame = (id: string) => write(device, GAMES, loadGames().filter(other => other.draft.id !== id));
@@ -70,4 +72,22 @@ export function receiveGame(raw: unknown) {
     if (old?.mine || PRESETS.some(preset => preset.id === draft.id)) return;
     if (all.some(other => other.id !== draft.id && other.name.toLowerCase() === draft.name.toLowerCase()) && draft.author) draft.name = `${draft.author}'s ${draft.name}`.slice(0, 40);
     saveGame(draft, false);
+}
+
+// ------------------------------------------------------------------ best times
+
+const BEST = "cards:best";
+const times = () => {
+    const kept = read<Record<string, number>>(device, BEST);
+    return kept && typeof kept === "object" ? kept : {};
+};
+const timeKey = (game: string, decks: number) => `${game} ${decks}`;
+
+export const bestTime = (game: string, decks: number): number | null => Number(times()[timeKey(game, decks)]) || null;
+
+/** Keeps it when it's the fastest. `before` is what there was to beat. */
+export function saveTime(game: string, decks: number, ms: number) {
+    const before = bestTime(game, decks);
+    if (!before || ms < before) write(device, BEST, { ...times(), [timeKey(game, decks)]: ms });
+    return before;
 }

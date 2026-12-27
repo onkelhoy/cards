@@ -8,6 +8,8 @@ export type Rank = "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | 
 export type Card = { id: string; face: Face; up: boolean };
 
 export type PileDef = {
+    /** Goes from ace to king in one suit, the game is done when all of these are. */
+    goal?: boolean;
     id: string;
     name: string;
     /** One on the table, or one for each player. */
@@ -108,6 +110,9 @@ export type State = {
     out: string[];
     note: { n: number; text: string };
     count: number;
+    /** When play started, and how long it took once it's over (ms). */
+    began?: number | null;
+    took?: number | null;
 };
 
 export type Action =
@@ -119,6 +124,8 @@ export type Action =
     | { type: "pass" }
     | { type: "guess" }
     | { type: "pickup" }
+    /** Without rules only the players know who won. */
+    | { type: "won" }
     // the host's
     | { type: "deal" }
     | { type: "turn"; seat: string }
@@ -134,6 +141,8 @@ export type SeatView = Omit<Seat, "key" | "peer"> & { out: number };
 export type View = Pick<State, "rev" | "preset" | "decks" | "strict" | "phase" | "turn" | "last" | "note"> & {
     me: string;
     host: string;
+    /** How long it's been played (ms). It stands still when it's over. */
+    clock: number | null;
     seats: SeatView[];
     piles: PileView[];
 };
