@@ -1,0 +1,124 @@
+:host {
+    display: block;
+    box-sizing: border-box;
+    min-block-size: 100%;
+    padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    color: white;
+}
+
+:host([hidden]) {
+    display: none;
+}
+
+main {
+    display: grid;
+    gap: 20px;
+    max-inline-size: 26rem;
+    margin-inline: auto;
+}
+
+h1 {
+    margin: 0;
+    font-size: 2.5rem;
+}
+
+h2 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+}
+
+p {
+    margin: 0;
+}
+
+fieldset {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+legend {
+    padding: 0;
+    margin-block-end: 8px;
+    font-weight: 700;
+}
+
+.preset {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 10px;
+    align-items: center;
+    padding: 12px;
+    border-radius: 10px;
+    background: rgb(0 0 0 / .2);
+    cursor: pointer;
+}
+
+.preset:has(:checked) {
+    outline: 2px solid white;
+}
+
+.preset small {
+    grid-column: 2;
+    opacity: .85;
+}
+
+label.line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+/* 16px or more: iOS zooms in on smaller ones */
+input:not([type="radio"]),
+select {
+    box-sizing: border-box;
+    min-block-size: 44px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: white;
+    color: #111;
+    font: inherit;
+    font-size: 16px;
+}
+
+input[name="name"] {
+    inline-size: 12rem;
+}
+
+input[name="code"] {
+    flex: 1;
+    min-inline-size: 0;
+    text-transform: uppercase;
+    letter-spacing: .15em;
+}
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+pap-button {
+    --btn-background: white;
+    --btn-hover: #e8e8e8;
+    box-sizing: border-box;
+    min-block-size: 44px;
+    color: #111;
+    border-radius: 8px;
+}
+
+cd-share {
+    align-self: center;
+    color: white;
+}
+
+.error {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #7c1d1d;
+}

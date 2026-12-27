@@ -1,0 +1,248 @@
+:host {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    box-sizing: border-box;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    color: white;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+:host([hidden]),
+[hidden] {
+    display: none !important;
+}
+
+button {
+    border: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+:focus-visible {
+    outline: 3px solid #ffd75e;
+    outline-offset: 2px;
+}
+
+header {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    padding: 6px;
+    overflow-x: auto;
+}
+
+.menu {
+    flex: 0 0 44px;
+    min-block-size: 44px;
+    border-radius: 8px;
+    background: rgb(0 0 0 / .3);
+    font-size: 20px;
+}
+
+.seats {
+    display: flex;
+    gap: 6px;
+}
+
+.seat {
+    display: grid;
+    gap: 2px;
+    align-content: center;
+    min-block-size: 44px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: rgb(0 0 0 / .22);
+    text-align: start;
+    white-space: nowrap;
+    font-size: 14px;
+}
+
+.seat small {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.seat.turn {
+    background: #ffd75e;
+    color: #1c1c1c;
+}
+
+.seat.away {
+    opacity: .5;
+}
+
+.note {
+    min-block-size: 1.4em;
+    margin: 0;
+    padding: 0 10px;
+    text-align: center;
+    font-size: 15px;
+}
+
+.note.nope {
+    color: #ffd75e;
+    font-weight: 700;
+}
+
+.board {
+    position: relative;
+    flex: 1;
+    min-block-size: 0;
+    overflow: hidden;
+    touch-action: none;
+}
+
+.pile {
+    position: absolute;
+    padding: 0;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: inset 0 0 0 2px rgb(255 255 255 / .18);
+}
+
+.pile.hand {
+    box-shadow: none;
+}
+
+.pile.drop {
+    box-shadow: inset 0 0 0 3px #ffd75e;
+}
+
+.pile span {
+    position: absolute;
+    inset: -17px -20px auto;
+    font-size: 12px;
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.pile.hand span {
+    display: none;
+}
+
+cd-card {
+    position: absolute;
+    inset: 0 auto auto 0;
+    transition: translate .28s cubic-bezier(.2, .7, .3, 1), opacity .2s, filter .15s;
+    cursor: grab;
+}
+
+cd-card.dim {
+    filter: brightness(.72);
+}
+
+cd-card.picked {
+    filter: drop-shadow(0 0 6px #ffd75e);
+}
+
+cd-card.drag {
+    transition: none;
+    cursor: grabbing;
+    pointer-events: none;
+}
+
+.bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    min-block-size: 48px;
+    padding: 4px 8px 8px;
+}
+
+.bar button,
+.sheet button {
+    min-block-size: 44px;
+    padding: 0 16px;
+    border-radius: 8px;
+    background: rgb(0 0 0 / .3);
+}
+
+.bar button.main {
+    background: white;
+    color: #111;
+    font-weight: 700;
+}
+
+.wait {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    align-content: safe center;
+    justify-items: center;
+    gap: 14px;
+    padding: 16px;
+    overflow: auto;
+    text-align: center;
+}
+
+.wait cd-share {
+    max-inline-size: 24rem;
+    padding: 16px;
+    border-radius: 12px;
+    background: white;
+    color: #111;
+    text-align: start;
+}
+
+.sheet {
+    display: grid;
+    gap: 10px;
+    min-inline-size: min(70vw, 20rem);
+}
+
+.sheet button {
+    background: rgb(127 127 127 / .2);
+}
+
+.sheet dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 12px;
+    margin: 0;
+    font-size: 14px;
+}
+
+.sheet dt {
+    font-weight: 700;
+}
+
+.sheet dd {
+    margin: 0;
+}
+
+.peek {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.sheet .peek button {
+    display: flex;
+    min-inline-size: 60px;
+    min-block-size: 105px;
+    padding: 4px;
+}
+
+.peek cd-card {
+    --cd-card: 54px;
+    position: relative;
+    pointer-events: none;
+}
+
+.peek cd-card + cd-card {
+    margin-inline-start: -30px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    cd-card {
+        transition: none;
+    }
+}

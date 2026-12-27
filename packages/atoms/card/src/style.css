@@ -1,0 +1,54 @@
+:host {
+    display: block;
+    inline-size: var(--cd-card, 64px);
+    aspect-ratio: 4 / 7;
+    perspective: 600px;
+}
+
+.inner {
+    position: relative;
+    inline-size: 100%;
+    block-size: 100%;
+    transform-style: preserve-3d;
+    transition: transform .25s ease;
+}
+
+:host([up]) .inner {
+    transform: rotateY(180deg);
+}
+
+.side {
+    position: absolute;
+    inset: 0;
+    border-radius: 6%;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    background-image: var(--cd-skin);
+    background-size: 1300% 500%;
+    image-rendering: pixelated;
+    filter: drop-shadow(0 1px 1px rgb(0 0 0 / .35));
+}
+
+.front {
+    transform: rotateY(180deg);
+}
+
+.back {
+    background-position: 0 100%;
+}
+
+.joker {
+    display: grid;
+    place-items: center;
+    background: #f2d6c5;
+    border: 2px solid #222;
+    box-sizing: border-box;
+    font: 700 calc(var(--cd-card, 64px) * .6) ui-monospace, monospace;
+    color: #7a2bd1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .inner {
+        transition: none;
+    }
+}

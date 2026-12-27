@@ -1,0 +1,529 @@
+import { CustomElement } from "@papit/web-component";
+import { nameOf, pileId, playable, rankOf, RANKS, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
+import "@cards/card";
+import type { Card } from "@cards/card";
+import "@cards/share";
+import type { Share } from "@cards/share";
+import "@papit/dialog";
+
+import { layout, pileName, TALL, type Layout } from "./layout";
+import sheet from "./style.css" with { type: "css" };
+
+type Dialog = HTMLElement & { showModal(): void; close(): void };
+type Drag = { ids: string[]; pointer: number; x: number; y: number; on: boolean };
+
+const DRAG_FROM = 8;
+const DOUBLE_MS = 350;
+const NOPE_MS = 2500;
+
+/**
+ * The table. Set `view` (and `invite`), it shows it and says what the player wants.
+ *
+ * Tap cards to pick them up and a pile to put them there, or drag them, or double tap to play.
+ * Cards keep their element between views, so they glide from pile to pile.
+ *
+ * @element cd-table
+ * @fires act `CustomEvent<Action>` @fires leave `CustomEvent`
+ */
+export class Table extends CustomElement {
+    static sheet = sheet;
+
+    private _view: View | null = null;
+    private _invite: { code: string; link: string } | null = null;
+    private spots: Layout | null = null;
+    private cards = new Map<string, Card>();
+    private piles = new Map<string, HTMLButtonElement>();
+    private picked = new Set<string>();
+    private drag: Drag | null = null;
+    private tapped = { id: "", at: 0 };
+    private sorted = true;
+    private peeking: string | null = null;
+    private nopeTimer: ReturnType<typeof setTimeout> | undefined;
+    private resize = new ResizeObserver(() => this.paint());
+
+    get view() { return this._view; }
+    set view(view: View | null) {
+        this._view = view;
+        this.paint();
+    }
+
+    get invite() { return this._invite; }
+    set invite(invite: { code: string; link: string } | null) {
+        this._invite = invite;
+        for (const share of this.shadowRoot?.querySelectorAll<Share>("cd-share") ?? [])
+        {
+            share.hidden = !invite;
+            if (!invite) continue;
+            share.link = invite.link;
+            share.code = invite.code;
+        }
+    }
+
+    /** Says why something can't be done. */
+    nope(text: string) {
+        const note = this.$(".note");
+        note.textContent = text;
+        note.classList.add("nope");
+        clearTimeout(this.nopeTimer);
+        this.nopeTimer = setTimeout(() => { note.classList.remove("nope"); this.paint(); }, NOPE_MS);
+        this.drag = null;
+        this.paint();
+    }
+
+    // the markup never changes, `paint` fills it
+    render() {
+        return `
+            <header>
+                <button class="menu" aria-label="Menu">≡</button>
+                <div class="seats"></div>
+            </header>
+            <p class="note" role="status"></p>
+            <div class="board">
+                <div class="wait" hidden>
+                    <strong class="title"></strong>
+                    <cd-share no-scan hidden></cd-share>
+                    <span class="who"></span>
+                </div>
+            </div>
+            <div class="bar"></div>
+            <pap-dialog class="menu-sheet" header="Table" close-outside-click>
+                <div class="sheet"><cd-share no-scan hidden></cd-share><div class="sheet actions"></div><dl class="notes"></dl></div>
+            </pap-dialog>
+            <pap-dialog class="peek-sheet" close-outside-click>
+                <div class="sheet"><div class="peek"></div><div class="sheet hosting"></div></div>
+            </pap-dialog>`;
+    }
+
+    firstRender() {
+        super.firstRender();
+        const board = this.$(".board");
+        this.resize.observe(board);
+        board.addEventListener("pointerdown", this.handleDown);
+        board.addEventListener("pointermove", this.handleMove);
+        board.addEventListener("pointerup", this.handleUp);
+        board.addEventListener("pointercancel", this.handleCancel);
+        board.addEventListener("keydown", this.handleKey);
+        this.$(".menu").addEventListener("click", () => { this.paintMenu(); this.$<Dialog>(".menu-sheet").showModal(); });
+        this.invite = this._invite;
+        this.paint();
+    }
+
+    disconnectedCallback() {
+        super.disconnectedCallback?.();
+        this.resize.disconnect();
+        clearTimeout(this.nopeTimer);
+    }
+
+    private $<T extends HTMLElement = HTMLElement>(selector: string) { return this.shadowRoot!.querySelector<T>(selector)!; }
+
+    private act(action: Action) {
+        this.dispatchEvent(new CustomEvent("act", { detail: action }));
+    }
+
+    // ------------------------------------------------------------------ reading the view
+
+    private def(pile: Pick<PileView, "def">): PileDef { return this._view!.preset.piles.find(def => def.id === pile.def)!; }
+    private pile(id: string) { return this._view?.piles.find(pile => pile.id === id); }
+    private holder(card: string) { return this._view?.piles.find(pile => pile.cards.some(other => other.id === card)); }
+    private get rules() { return this._view?.strict ? this._view.preset.rules : undefined; }
+    private get me() { return this._view?.seats.find(seat => seat.id === this._view!.me); }
+    private get hosting() { return !!this._view && this._view.me === this._view.host; }
+    private get myTurn() { return !!this._view?.turn && this._view.turn === this._view.me; }
+
+    /** The hand as I like it: low to high (the game's order), or as it came. */
+    private order = (pile: PileView) => {
+        const list = [...pile.cards];
+        if (this.sorted)
+        {
+            const order = this._view?.preset.rules?.order ?? RANKS;
+            const worth = (card: CardView) => card.face ? order.indexOf(rankOf(card.face)) * 4 + SUITS.indexOf(card.face[0] as typeof SUITS[number]) : -1;
+            list.sort((a, b) => worth(a) - worth(b));
+        }
+        return list.map(card => card.id);
+    };
+
+    /** Something I can pick up: my own, or an open pile's. */
+    private mine(pile: PileView) {
+        return pile.owner === this._view?.me || (!pile.owner && !this.rules && this.def(pile).take !== "owner");
+    }
+
+    // ------------------------------------------------------------------ showing it
+
+    private paint() {
+        const view = this._view, board = this.shadowRoot?.querySelector<HTMLElement>(".board");
+        if (!view || !board) return;
+        const ids = new Set(view.piles.flatMap(pile => pile.cards.map(card => card.id)));
+        for (const id of this.picked) if (!ids.has(id)) this.picked.delete(id);
+        if (this.drag?.ids.some(id => !ids.has(id))) this.drag = null;
+
+        this.paintSeats(view);
+        this.paintBar(view);
+        this.paintWait(view);
+        if (this.peeking) this.paintPeek();
+        const note = this.$(".note");
+        if (!note.classList.contains("nope")) note.textContent = view.note.text;
+
+        const { clientWidth: width, clientHeight: height } = board;
+        if (!width || !height) return;
+        this.spots = layout(view, width, height, this.order);
+        this.style.setProperty("--cd-card", `${this.spots.card}px`);
+        this.paintPiles(view, board);
+        this.paintCards(view, board);
+    }
+
+    private paintPiles(view: View, board: HTMLElement) {
+        const { piles } = this.spots!;
+        for (const [id, element] of this.piles) if (!piles.has(id)) { element.remove(); this.piles.delete(id); }
+        for (const [id, box] of piles)
+        {
+            const pile = this.pile(id)!, name = pileName(view.preset, pile.def);
+            let element = this.piles.get(id);
+            if (!element)
+            {
+                element = document.createElement("button");
+                element.append(document.createElement("span"));
+                element.dataset.pile = id;
+                board.prepend(element);
+                this.piles.set(id, element);
+            }
+            const hand = this.def(pile).layout === "hand";
+            element.className = `pile${hand ? " hand" : ""}`;
+            Object.assign(element.style, { translate: `${box.x}px ${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+            const label = !pile.owner && this.def(pile).layout !== "down" && (name || pile.count > 1) ? `${name} ${pile.count || ""}`.trim() : pile.owner ? name : "";
+            element.firstElementChild!.textContent = label;
+            element.setAttribute("aria-label", `${name || "Pile"}, ${pile.count} cards`);
+        }
+    }
+
+    private paintCards(view: View, board: HTMLElement) {
+        const { cards: spots, piles } = this.spots!;
+        const first = view.piles.find(pile => !pile.owner);
+        const source = first && piles.get(first.id);
+
+        for (const [id, element] of this.cards)
+        {
+            if (spots.has(id)) continue;
+            // off to someone's hand, or under a pile
+            this.cards.delete(id);
+            element.style.opacity = "0";
+            element.style.pointerEvents = "none";
+            setTimeout(() => element.remove(), 250);
+        }
+        for (const pile of view.piles) for (const card of pile.cards)
+        {
+            const spot = spots.get(card.id);
+            if (!spot) continue;
+            let element = this.cards.get(card.id);
+            if (!element)
+            {
+                element = document.createElement("cd-card") as Card;
+                element.dataset.card = card.id;
+                if (source) element.style.translate = `${source.x}px ${source.y}px`;
+                board.append(element);
+                this.cards.set(card.id, element);
+                // starts at the draw pile, then glides to its place
+                void element.offsetWidth;
+            }
+            const own = pile.owner === view.me, hand = this.def(pile).layout === "hand";
+            element.show(card.face, card.up || (own && !!card.face));
+            const picked = this.picked.has(card.id);
+            element.classList.toggle("picked", picked);
+            element.classList.toggle("dim", hand && !!this.rules && view.phase === "play" && !!card.face && !playable(view, card.face));
+            element.setAttribute("role", "button");
+            element.setAttribute("aria-label", nameOf(card) + (picked ? ", picked" : ""));
+            element.tabIndex = this.mine(pile) ? 0 : -1;
+            const dragging = !!this.drag?.on && this.drag.ids.includes(card.id);
+            element.classList.toggle("drag", dragging);
+            if (dragging) continue;
+            element.style.zIndex = String(spot.z);
+            element.style.translate = `${spot.x}px ${spot.y - (picked && hand ? 14 : 0)}px`;
+        }
+    }
+
+    private paintSeats(view: View) {
+        const others = view.seats.filter(seat => seat.id !== view.me);
+        this.$(".seats").replaceChildren(...others.map(seat => {
+            const piles = view.piles.filter(pile => pile.owner === seat.id);
+            const hand = piles.find(pile => this.def(pile).layout === "hand");
+            const front = piles.filter(pile => pile !== hand && pile.count).map(pile => {
+                const up = pile.cards.filter(card => card.up);
+                return up.length ? up.map(card => rankOf(card.face!)).join("") : "▮";
+            });
+            const button = document.createElement("button");
+            button.className = `seat${view.turn === seat.id ? " turn" : ""}${seat.here ? "" : " away"}`;
+            button.dataset.seat = seat.id;
+            const state = !seat.here ? " (away)" : seat.out ? " ✓ out" : view.phase === "setup" && seat.ready ? " ✓" : "";
+            const line = document.createElement("small");
+            line.textContent = [hand ? `✋${hand.count}` : "", front.join(" ")].filter(Boolean).join("  ");
+            button.append(seat.name + state, line);
+            button.addEventListener("click", () => this.peek(seat.id));
+            return button;
+        }));
+    }
+
+    private paintBar(view: View) {
+        const buttons: [string, () => void, boolean?][] = [];
+        const { rules } = this, me = this.me;
+        const picked = [...this.picked];
+        if (view.phase === "wait" || view.phase === "over")
+        {
+            if (this.hosting) buttons.push([view.phase === "over" ? "Deal again" : "Deal", () => this.act({ type: "deal" }), true]);
+        }
+        else if (me?.dealt)
+        {
+            if (view.phase === "setup") buttons.push([me.ready ? "Not ready" : "Ready", () => this.act({ type: "ready", ready: !me.ready }), !me.ready]);
+            if (rules && view.phase === "play")
+            {
+                const pile = this.pile(rules.play), draw = this.pile(rules.draw);
+                if (picked.length) buttons.push(["Play", () => this.send(rules.play), true]);
+                if (this.myTurn && draw?.count) buttons.push(["Guess", () => this.act({ type: "guess" })]);
+                if (this.myTurn && pile?.count) buttons.push(["Pick up", () => this.act({ type: "pickup" })]);
+            }
+            if (!rules)
+            {
+                const top = picked.length === 1 ? this.holder(picked[0]) : undefined;
+                if (top && top.cards[top.cards.length - 1]?.id === picked[0]) buttons.push(["Flip", () => this.act({ type: "flip", pile: top.id })]);
+                const hand = view.preset.piles.find(def => def.layout === "hand");
+                if (picked.length && hand && picked.some(id => this.holder(id)?.def !== hand.id)) buttons.push(["Take", () => this.send(pileId(hand.id, view.me))]);
+                const stack = view.piles.find(pile => !pile.owner && pile.count > 1);
+                if (stack && !picked.length && view.preset.players[1] > 1) buttons.push(["Shuffle", () => this.act({ type: "shuffle", pile: stack.id })]);
+                if (this.myTurn) buttons.push(["Done", () => this.act({ type: "pass" }), true]);
+            }
+            if (view.preset.piles.some(def => def.layout === "hand")) buttons.push([this.sorted ? "Unsort" : "Sort", () => { this.sorted = !this.sorted; this.paint(); }]);
+        }
+        this.$(".bar").replaceChildren(...buttons.map(([text, run, main]) => button(text, run, main ? "main" : "")));
+    }
+
+    private paintWait(view: View) {
+        const wait = this.$(".wait");
+        wait.hidden = view.phase !== "wait";
+        if (wait.hidden) return;
+        this.$(".title").textContent = `${view.preset.name}, ${view.decks} ${view.decks > 1 ? "decks" : "deck"}`;
+        const names = view.seats.map(seat => seat.name).join(", ");
+        this.$(".who").textContent = `At the table: ${names}${this.hosting ? "" : ". The host deals."}`;
+    }
+
+    private paintMenu() {
+        const view = this._view;
+        if (!view) return;
+        const close = () => this.$<Dialog>(".menu-sheet").close();
+        const item = (text: string, action: Action | (() => void)) => button(text, () => { close(); typeof action === "function" ? action() : this.act(action); });
+        const items: HTMLElement[] = [];
+        if (this.hosting)
+        {
+            if (view.phase !== "wait") items.push(item("New deal", { type: "deal" }));
+            if (view.preset.rules) items.push(item(view.strict ? "Rules off (free play)" : "Rules on", { type: "strict", on: !view.strict }));
+        }
+        items.push(item("Leave", () => this.dispatchEvent(new CustomEvent("leave"))));
+        this.$(".actions").replaceChildren(...items);
+        this.$(".notes").replaceChildren(...Object.entries(view.preset.notes ?? {}).flatMap(([card, text]) => {
+            const dt = document.createElement("dt"), dd = document.createElement("dd");
+            dt.textContent = card;
+            dd.textContent = text;
+            return [dt, dd];
+        }));
+    }
+
+    // ------------------------------------------------------------------ someone else's cards
+
+    private peek(seat: string) {
+        this.peeking = seat;
+        this.paintPeek();
+        const dialog = this.$<Dialog>(".peek-sheet");
+        dialog.showModal();
+    }
+
+    private paintPeek() {
+        const view = this._view, seat = view?.seats.find(other => other.id === this.peeking);
+        const dialog = this.$<Dialog>(".peek-sheet");
+        if (!view || !seat) { this.peeking = null; return dialog.close(); }
+        const done = () => { this.peeking = null; dialog.close(); };
+        dialog.setAttribute("header", seat.name);
+        this.$(".peek").replaceChildren(...view.piles.filter(pile => pile.owner === seat.id && this.def(pile).layout !== "hand").map(pile => {
+            const element = button("", () => { if (this.picked.size) { this.send(pile.id); done(); } });
+            element.setAttribute("aria-label", pile.cards.map(nameOf).join(", ") || "empty");
+            element.append(...pile.cards.map(card => {
+                const one = document.createElement("cd-card") as Card;
+                one.show(card.face, card.up);
+                return one;
+            }));
+            return element;
+        }));
+        const hosting: HTMLElement[] = [];
+        if (this.picked.size) hosting.push(Object.assign(document.createElement("span"), { textContent: "Tap a pile to put your cards there" }));
+        if (this.hosting)
+        {
+            if (view.phase === "play" && view.preset.turns && seat.dealt && !seat.out) hosting.push(button("Give the turn", () => { done(); this.act({ type: "turn", seat: seat.id }); }));
+            if (!seat.here) hosting.push(button("Remove from the table", () => { done(); this.act({ type: "remove", seat: seat.id }); }));
+        }
+        this.$(".hosting").replaceChildren(...hosting);
+    }
+
+    // ------------------------------------------------------------------ hands on the cards
+
+    /** Puts what's picked on a pile. */
+    private send(to: string) {
+        // in the order they lie, not the order they were tapped
+        const order = this._view!.piles.flatMap(pile => pile.cards.map(card => card.id));
+        const cards = [...this.picked].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+        this.picked.clear();
+        if (cards.length) this.act({ type: "move", cards, to });
+        this.paint();
+    }
+
+    /** The cards that come along: with rules the whole group in front, in a column everything on top. */
+    private along(id: string, pile: PileView): string[] {
+        const at = pile.cards.findIndex(card => card.id === id), card = pile.cards[at];
+        if (this.def(pile).layout === "down" && card.up) return pile.cards.slice(at).map(other => other.id);
+        if (this.rules && this.def(pile).layout !== "hand" && card.up) return pile.cards.filter(other => other.up).map(other => other.id);
+        return [id];
+    }
+
+    private tapCard(id: string) {
+        const pile = this.holder(id);
+        if (!pile || !this._view) return;
+        const def = this.def(pile), { rules } = this, view = this._view;
+        const twice = this.tapped.id === id && performance.now() - this.tapped.at < DOUBLE_MS;
+        this.tapped = { id, at: performance.now() };
+
+        if (twice && rules && view.phase === "play" && this.mine(pile))
+        {
+            this.along(id, pile).forEach(other => this.picked.add(other));
+            return this.send(rules.play);
+        }
+        // something in my fingers and this isn't more of it: put it here
+        const elsewhere = this.picked.size && ![...this.picked].some(other => this.holder(other) === pile);
+        if (elsewhere && !(rules && view.phase === "play" && pile.owner)) return this.tapPile(pile.id);
+        if (def.tap || !this.mine(pile)) return this.tapPile(pile.id);
+
+        const card = pile.cards.find(other => other.id === id)!;
+        const top = pile.cards[pile.cards.length - 1] === card;
+        if (!rules && !card.face && top && !pile.owner) return this.act({ type: "flip", pile: pile.id });
+
+        const group = this.along(id, pile);
+        const had = this.picked.has(id);
+        // with rules only the same rank goes together
+        if (!had && rules && [...this.picked].some(other => this.rank(other) !== this.rank(id))) this.picked.clear();
+        if (!had && !rules && def.layout === "down") this.picked.clear();
+        for (const other of group) had ? this.picked.delete(other) : this.picked.add(other);
+        this.paint();
+    }
+
+    private rank(id: string) {
+        const face = this.holder(id)?.cards.find(card => card.id === id)?.face;
+        return face ? rankOf(face) : "";
+    }
+
+    private tapPile(id: string) {
+        const pile = this.pile(id), view = this._view;
+        if (!pile || !view) return;
+        if (this.picked.size) return this.send(id);
+        const tap = this.def(pile).tap;
+        // with rules the draw pile deals itself, and guessing has its own button
+        if (!tap || this.rules || view.phase === "wait") return;
+        const own = view.preset.piles.find(def => def.id === tap.to)?.owner === "player";
+        const to = own ? pileId(tap.to, view.me) : tap.to;
+        if (pile.count) this.act({ type: "move", from: id, to });
+        else if (tap.back) this.act({ type: "back", from: to, to: id });
+    }
+
+    private handleDown = (event: PointerEvent) => {
+        if (event.button || this.drag) return;
+        const id = (event.target as HTMLElement).closest<HTMLElement>("cd-card")?.dataset.card;
+        const pile = id ? this.holder(id) : undefined;
+        if (!id || !pile || !this.mine(pile)) return;
+        const ids = this.picked.has(id) ? [...this.picked] : this.along(id, pile);
+        this.drag = { ids, pointer: event.pointerId, x: event.clientX, y: event.clientY, on: false };
+    };
+
+    private handleMove = (event: PointerEvent) => {
+        const { drag, spots } = this;
+        if (!drag || !spots || event.pointerId !== drag.pointer) return;
+        const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+        if (!drag.on)
+        {
+            if (Math.hypot(dx, dy) < DRAG_FROM) return;
+            drag.on = true;
+            this.$(".board").setPointerCapture(event.pointerId);
+        }
+        drag.ids.forEach((id, n) => {
+            const element = this.cards.get(id), spot = spots.cards.get(id);
+            if (!element || !spot) return;
+            element.classList.add("drag");
+            element.style.zIndex = String(5000 + n);
+            element.style.translate = `${spot.x + dx}px ${spot.y + dy}px`;
+        });
+        const over = this.under(event);
+        for (const [id, element] of this.piles) element.classList.toggle("drop", id === over);
+    };
+
+    private handleUp = (event: PointerEvent) => {
+        const { drag } = this;
+        if (drag && event.pointerId !== drag.pointer) return;
+        this.drag = null;
+        if (!drag?.on)
+        {
+            const target = event.target as HTMLElement;
+            const card = target.closest<HTMLElement>("cd-card")?.dataset.card, pile = target.closest<HTMLElement>(".pile")?.dataset.pile;
+            if (card) this.tapCard(card);
+            else if (pile) this.tapPile(pile);
+            return;
+        }
+        for (const element of this.piles.values()) element.classList.remove("drop");
+        // onto a player: pick the pile there
+        const seat = this.shadowRoot!.elementsFromPoint(event.clientX, event.clientY).map(element => (element as HTMLElement).closest<HTMLElement>(".seat")?.dataset.seat).find(Boolean);
+        const over = this.under(event);
+        if (seat || (over && this.holder(drag.ids[0])?.id !== over))
+        {
+            this.picked = new Set(drag.ids);
+            if (seat) { this.paint(); return this.peek(seat); }
+            return this.send(over!);
+        }
+        this.paint();
+    };
+
+    private handleCancel = () => {
+        this.drag = null;
+        for (const element of this.piles.values()) element.classList.remove("drop");
+        this.paint();
+    };
+
+    private handleKey = (event: KeyboardEvent) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const target = event.target as HTMLElement;
+        const card = target.closest<HTMLElement>("cd-card")?.dataset.card, pile = target.closest<HTMLElement>(".pile")?.dataset.pile;
+        if (!card && !pile) return;
+        event.preventDefault();
+        if (card) this.tapCard(card);
+        else this.tapPile(pile!);
+    };
+
+    /** The pile under the finger, or the nearest one within half a card. */
+    private under(event: PointerEvent) {
+        const { spots } = this;
+        if (!spots) return null;
+        const board = this.$(".board").getBoundingClientRect();
+        const x = event.clientX - board.x, y = event.clientY - board.y;
+        let best: string | null = null, nearest = spots.card * TALL / 3;
+        for (const [id, box] of spots.piles)
+        {
+            const away = Math.hypot(Math.max(box.x - x, 0, x - box.x - box.w), Math.max(box.y - y, 0, y - box.y - box.h));
+            if (away < nearest) { nearest = away; best = id; }
+        }
+        return best;
+    }
+}
+
+function button(text: string, run: () => void, className = "") {
+    const element = document.createElement("button");
+    element.textContent = text;
+    element.className = className;
+    element.addEventListener("click", run);
+    return element;
+}
+
+declare global {
+    interface HTMLElementTagNameMap {
+        "cd-table": Table;
+    }
+}
