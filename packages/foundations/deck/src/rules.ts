@@ -1,12 +1,27 @@
 import { rankOf } from "./cards";
 import { nextSeat, pick, pileId, pileOf, playing, put, refuse, say, seatName } from "./table";
-import type { Action, Card, Face, Pile, Rules, State, View } from "./types";
+import type { Action, Card, Face, Pile, Rank, Rules, Seat, State, View } from "./types";
 
 /** Same or higher, or a card that goes on anything. */
 export function fits(rules: Rules, top: Face | undefined, face: Face) {
     const rank = rankOf(face);
     if (!top || rules.wild.includes(rank)) return true;
     return rules.order.indexOf(rank) >= rules.order.indexOf(rankOf(top));
+}
+
+/** Best first: what removes the pile, what goes on anything, then high to low. */
+export const ranking = (rules: Rules): Rank[] => [...new Set([...rules.burn, ...rules.wild, ...[...rules.order].reverse()])];
+
+/** Who has the lowest card in hand, the next lowest when that's the same. All the same: the first of them. */
+export function lowest(state: State, rules: Rules, seats: Seat[]) {
+    const best = ranking(rules);
+    const worst = (seat: Seat) => pileOf(state, pileId(rules.hand, seat.id)).cards.map(card => best.indexOf(rankOf(card.face))).sort((a, b) => b - a);
+    const all = seats.map(seat => ({ seat, cards: worst(seat) })).filter(one => one.cards.length);
+    all.sort((a, b) => {
+        const at = a.cards.findIndex((card, n) => card !== b.cards[n]);
+        return at < 0 ? 0 : (b.cards[at] ?? -1) - a.cards[at];
+    });
+    return all.length ? { seat: all[0].seat.id, rank: best[all[0].cards[0]] } : null;
 }
 
 const topOf = (pile: Pick<Pile, "cards">) => pile.cards[pile.cards.length - 1];

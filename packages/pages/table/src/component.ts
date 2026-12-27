@@ -1,5 +1,5 @@
 import { CustomElement } from "@papit/web-component";
-import { canDraw, canGuess, canTake, hasGoals, nameOf, nextPlace, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
+import { canDraw, canGuess, canTake, hasGoals, nameOf, nextPlace, pileId, playable, ranking, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
 import "@cards/card";
 import { DECKS, deckName, nextDeck, setDeck, type Card } from "@cards/card";
 import "@cards/share";
@@ -21,6 +21,10 @@ type Drag = {
     at: { x: number; y: number; r: number }[];
     /** Choosing how many of a group: these cards, from the one at `first` up to the top. */
     group?: { ids: string[]; first: number; start: number; slid: boolean };
+    /** Where the first one lay. */
+    from?: { x: number; y: number };
+    /** Moving it in my hand: how it was, how the others lie without it, and how it would be now. */
+    before?: string[]; rest?: Layout["cards"]; order?: string[];
 };
 
 const RAIN = 48;
@@ -69,7 +73,8 @@ export class Table extends CustomElement {
     private picked = new Set<string>();
     private drag: Drag | null = null;
     private tapped = { id: "", at: 0 };
-    private sorted = true;
+    /** My hand the way I put it. Null: in order. */
+    private arranged: string[] | null = null;
     private peeking: string | null = null;
     /** Put down, not answered yet: they stay where they were let go. */
     private held = new Set<string>();
@@ -202,17 +207,36 @@ export class Table extends CustomElement {
     private get hosting() { return !!this._view && this._view.me === this._view.host; }
     private get myTurn() { return !!this._view?.turn && this._view.turn === this._view.me; }
 
-    /** The hand as I like it: low to high (the game's order), or as it came. */
+    /** The hand in order. With rules the best first: what removes the pile, what goes on anything, then high to low. */
+    private inOrder(pile: PileView) {
+        const rules = this._view?.preset.rules;
+        const order = rules ? ranking(rules) : RANKS;
+        const worth = (card: CardView) => card.face ? order.indexOf(rankOf(card.face)) * 4 + SUITS.indexOf(card.face[0] as typeof SUITS[number]) : -1;
+        return [...pile.cards].sort((a, b) => worth(a) - worth(b)).map(card => card.id);
+    }
+
+    /** The hand as I put it, new cards on the right. In order as long as I didn't touch it. */
     private order = (pile: PileView) => {
-        const list = [...pile.cards];
-        if (this.sorted)
-        {
-            const order = this._view?.preset.rules?.order ?? RANKS;
-            const worth = (card: CardView) => card.face ? order.indexOf(rankOf(card.face)) * 4 + SUITS.indexOf(card.face[0] as typeof SUITS[number]) : -1;
-            list.sort((a, b) => worth(a) - worth(b));
-        }
-        return list.map(card => card.id);
+        const ids = pile.cards.map(card => card.id), mine = (this.drag?.order ?? this.arranged)?.filter(id => ids.includes(id));
+        return mine?.length ? [...mine, ...ids.filter(id => !mine.includes(id))] : this.inOrder(pile);
     };
+
+    private get hand() { return this._view?.piles.find(pile => pile.owner === this._view!.me && this.def(pile).layout === "hand"); }
+
+    /** The hand with what I'm dragging where I hold it: between the cards as they'd lie without it. */
+    private between(drag: Drag, hand: PileView) {
+        const board = this.$(".board"), before = drag.before ??= this.order(hand);
+        const rest = before.filter(id => !drag.ids.includes(id));
+        const spots = drag.rest ??= layout(this._view!, board.clientWidth, board.clientHeight, () => rest).cards;
+        const x = drag.from!.x + drag.dx, y = drag.from!.y + drag.dy;
+        // the last of each column is the one in front
+        const fronts = rest.filter((id, n) => spots.get(id)!.col !== spots.get(rest[n + 1])?.col);
+        const away = (row: number) => { const all = fronts.filter(id => spots.get(id)!.row === row); return Math.abs(all.reduce((sum, id) => sum + spots.get(id)!.y, 0) / all.length - y); };
+        const row = [...new Set(fronts.map(id => spots.get(id)!.row!))].sort((a, b) => away(a) - away(b))[0];
+        const after = fronts.filter(id => { const spot = spots.get(id)!; return spot.row! < row || (spot.row === row && spot.x < x); }).pop();
+        const at = after ? rest.indexOf(after) + 1 : 0;
+        return [...rest.slice(0, at), ...drag.ids, ...rest.slice(at)];
+    }
 
     /** Something I can pick up: my own, or an open pile's. */
     /** I have too few cards, and this is where I take one. */
@@ -586,7 +610,8 @@ export class Table extends CustomElement {
                 if (stack && !picked.length && view.preset.players[1] > 1) buttons.push(["Shuffle", () => this.act({ type: "shuffle", pile: stack.id })]);
                 if (this.myTurn) buttons.push(["Done", () => this.act({ type: "pass" }), true]);
             }
-            if (view.preset.piles.some(def => def.layout === "hand")) buttons.push([this.sorted ? "Unsort" : "Sort", () => { this.sorted = !this.sorted; this.paint(); }]);
+            const hand = this.hand;
+            if (hand && this.arranged && this.order(hand).join() !== this.inOrder(hand).join()) buttons.push(["Sort", () => { this.arranged = null; this.paint(); }]);
         }
         this.$(".bar").replaceChildren(...buttons.map(([text, run, main]) => button(text, run, main ? "main" : "")));
     }
@@ -850,7 +875,16 @@ export class Table extends CustomElement {
             this.$(".board").setPointerCapture(event.pointerId);
             this.lift(drag);
         }
-        const over = this.under(event), seat = this.seatAt(event);
+        const over = this.under(event), seat = this.seatAt(event), hand = this.hand;
+        if (hand && this.holder(drag.ids[0]) === hand)
+        {
+            const order = over === hand.id && !seat ? this.between(drag, hand) : undefined;
+            if (order?.join() !== drag.order?.join())
+            {
+                drag.order = order;
+                this.paint();
+            }
+        }
         for (const [id, element] of this.piles) element.classList.toggle("drop", !seat && id === over);
         for (const element of this.shadowRoot!.querySelectorAll<HTMLElement>(".seat")) element.classList.toggle("drop", element.dataset.seat === seat && seat !== this._view?.me);
     };
@@ -865,6 +899,7 @@ export class Table extends CustomElement {
         const spots = this.spots!, cards = drag.ids.map(id => this.cards.get(id)!);
         const lead = drag.ids.map(id => spots.cards.get(id)!);
         drag.at = lead.map(({ x, y, r }) => ({ x, y, r }));
+        drag.from = lead[0];
         cards.forEach((card, n) => {
             card.classList.remove("press");
             card.classList.add("drag");
@@ -927,6 +962,7 @@ export class Table extends CustomElement {
             if (seat) return seat === this._view?.me ? this.drop() : this.give(seat);
             return this.send(over!);
         }
+        if (drag.order) this.arranged = drag.order;
         this.paint();
     };
 

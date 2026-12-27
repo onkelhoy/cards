@@ -219,6 +219,21 @@ test("before the start: same on same, an open place takes anything from anyone",
     assert.throws(() => move(me, "DK", `${me}:a`), /another 8/);
 });
 
+test("the lowest card starts, 2 and 10 are high", () => {
+    const start = (...hands) => {
+        const s = scene({ hands, slots: Object.fromEntries(hands.flatMap((_, i) => ["a", "b", "c"].map(slot => [`${i}${slot}`, { down: ["C3"], up: ["C3"] }]))) });
+        let state = s.state;
+        Object.assign(state, { phase: "setup", turn: null, starter: s.seats[0] });
+        for (const seat of s.seats) state = act(state, seat, { type: "ready", ready: true });
+        assert.equal(state.phase, "play");
+        return [s.seats.indexOf(state.turn), state.note.text];
+    };
+    assert.deepEqual(start(["S5", "H2", "DK"], ["S4", "HA", "DA"]), [1, "P1 starts, lowest card: 4"]);
+    assert.equal(start(["S2", "H10", "DA"], ["S2", "H10", "DK"])[0], 1);
+    assert.equal(start(["S3", "H9", "DK"], ["C3", "H4", "DA"], ["H3", "H5", "DA"])[0], 1, "the same: the next one counts");
+    assert.equal(start(["S3", "H4", "D5"], ["C3", "S4", "H5"])[0], 0);
+});
+
 test("you draw yourself, and have to before playing on", () => {
     const s = scene({ hands: [["S4", "H8", "D9"], ["C5", "D6", "SK"]], draw: ["C9", "H7", "H4"] });
     s.go(0, "S4");

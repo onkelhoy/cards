@@ -135,6 +135,7 @@ function notesOf({ climb, notes, ready, front }: Draft) {
             if (says.length) all[rank] = says.join(", ");
         }
         if (climb.row) all[`${climb.row} in a row`] = "removes the pile, go again";
+        all["Who starts"] = "the lowest card in hand";
         all["Can't or won't play"] = "put the top card of the draw pile on the pile. Doesn't it fit, take the pile. Nothing left to draw: just take it";
         all["Same card"] = "add more of what you just played, until the next one plays";
         if (ready && front.piles) all["Before the start"] = "same card on same card, yours or theirs. A place with nothing face up is open to anyone, so be quick";

@@ -1,6 +1,6 @@
 import { hasGoals, solved } from "./patience";
 import { faces, random, shuffle, type Random } from "./cards";
-import { referee } from "./rules";
+import { lowest, referee } from "./rules";
 import type { Action, Card, Pile, PileDef, Preset, Seat, State, View } from "./types";
 
 /** Something that can't be done, with why. Shown to the player. */
@@ -131,8 +131,20 @@ function deal(state: State, rnd: Random) {
     state.phase = preset.ready ? "setup" : "play";
     state.began = preset.ready ? null : Date.now();
     state.took = null;
-    state.turn = preset.turns && !preset.ready ? state.starter : null;
-    say(state, preset.ready ? "Arrange your cards, then press ready" : "Dealt");
+    state.turn = null;
+    if (preset.ready) return say(state, "Arrange your cards, then press ready");
+    say(state, "Dealt");
+    first(state);
+}
+
+/** Whose turn is first: with rules the lowest card starts, else everyone in turn. */
+function first(state: State) {
+    if (!state.preset.turns) return;
+    const { rules } = state.preset, here = playing(state).filter(seat => seat.here);
+    const low = rules && lowest(state, rules, here.length ? here : playing(state));
+    if (low) state.starter = low.seat;
+    state.turn = state.starter;
+    say(state, `${seatName(state, state.turn)} starts${low ? `, lowest card: ${low.rank}` : ""}`);
 }
 
 /** Everyone who's here is ready: off we go. */
@@ -141,8 +153,8 @@ export function maybeStart(state: State) {
     if (state.phase !== "setup" || !seats.length || !seats.every(seat => seat.ready)) return;
     state.phase = "play";
     state.began = Date.now();
-    state.turn = state.preset.turns ? state.starter : null;
-    say(state, state.turn ? `${seatName(state, state.turn)} starts` : "Go!");
+    say(state, "Go!");
+    first(state);
 }
 
 function remove(state: State, id: string) {
