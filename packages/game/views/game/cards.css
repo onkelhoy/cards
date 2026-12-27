@@ -1,5 +1,9 @@
 @import "@papit/theme";
 
+html {
+    color-scheme: light;
+}
+
 html,
 body {
     block-size: 100%;
@@ -8,15 +12,6 @@ body {
     overscroll-behavior: none;
     background: #1f5c3f;
     font-family: ui-rounded, system-ui, sans-serif;
-}
-
-body {
-    block-size: 100dvh;
-}
-
-cd-home {
-    block-size: 100%;
-    overflow-y: auto;
 }
 
 .busy {

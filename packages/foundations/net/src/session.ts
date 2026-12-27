@@ -10,7 +10,7 @@ export type SessionEvents = {
     /** Something I tried can't be done. */
     nope: string;
     /** The lobby, or a game being found again. */
-    status: LobbyStatus | "reconnecting" | "alone";
+    status: LobbyStatus | "reconnecting";
     /** I'm away from the table, `null` when I left myself. */
     end: EndReason | null;
 };
@@ -29,7 +29,7 @@ const BACKUP_WAIT = 2500;
  * - host → guest: `view View`, `nope text`
  * - host → the next in line, and a stand-in → the returning owner: `backup State`
  *
- * Playing alone is hosting without a network.
+ * The host is a player like the others, its machine just keeps the table.
  */
 export class Session {
     view: View | null = null;
@@ -68,23 +68,34 @@ export class Session {
     static invited() { return parseInvite() || null; }
 
     /** Is there a table to go back to after a reload? */
-    static get left(): "alone" | "game" | null {
-        const saved = loadTable();
-        if (saved && !saved.code) return "alone";
-        const probe = sessionStorage.getItem("cards:in");
-        return probe ? "game" : null;
+    static get left() {
+        return !!loadTable() || !!sessionStorage.getItem("cards:in");
     }
 
-    alone(preset: Preset, decks: number) {
-        this.hold(newTable(preset, decks));
-        this.emit("status", "alone");
-        this.act({ type: "deal" });
+    /** A new table, mine right away: the code for others follows once there's a connection. */
+    create(preset: Preset) {
+        this.hold(newTable(preset));
+        void this.open();
     }
 
-    async host(preset: Preset, decks: number) {
-        const game = await this.net().createGame({ name: `${this.name}'s table`, ownership: "shared", max: 8 });
-        this.enter(game);
-        this.hold(newTable(preset, decks));
+    /** Lets others in. Keeps trying, the table works without. */
+    private async open() {
+        const network = this.net();
+        while (this.network === network && this.hosting && !this.game)
+        {
+            try
+            {
+                const game = await network.createGame({ name: `${this.name}'s table`, ownership: "shared", max: 8 });
+                if (this.network !== network) return;
+                this.enter(game);
+                if (this.state) this.hold(this.state);
+            }
+            catch (error)
+            {
+                console.warn("cards: couldn't open the table to others, trying again", error);
+                await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+        }
     }
 
     async join(code: string) {
@@ -97,7 +108,7 @@ export class Session {
         if (saved && !saved.code)
         {
             this.hold(saved.state);
-            this.emit("status", "alone");
+            void this.open();
             return true;
         }
         const game = await this.net().resume();
@@ -134,6 +145,13 @@ export class Session {
     }
 
     // ------------------------------------------------------------------ playing
+
+    rename(name: string) {
+        this.name = cleanName(name);
+        this.network?.setProfile({ name: this.name });
+        if (this.hosting && this.state) this.hold(this.state);
+        else if (this.game && !this.game.closed) this.game.send(this.game.host, "sit", { key: this.key, name: this.name });
+    }
 
     act(action: Action) {
         if (this.hosting) return void this.apply(this.seatOf(this.key), action, true);

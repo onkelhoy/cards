@@ -1,0 +1,62 @@
+{
+  "name": "@cards/lobby",
+  "description": "Before the cards are dealt: the invite, who is here, which game.",
+  "keywords": [
+    "papit",
+    "typescript",
+    "cards"
+  ],
+  "version": "0.0.1",
+  "scripts": {
+    "build": "npx @papit/build -- --error --ancestors",
+    "start": "npx @papit/server --info --live"
+  },
+  "main": "./lib/bundle.js",
+  "types": "./lib/bundle.d.ts",
+  "type": "module",
+  "files": [
+    "asset/",
+    "lib/"
+  ],
+  "exports": {
+    ".": {
+      "import": "./lib/bundle.js",
+      "types": "./lib/bundle.d.ts"
+    }
+  },
+  "author": "henry",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onkelhoy/cards.git",
+    "directory": "packages/pages/lobby"
+  },
+  "sideEffects": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@papit/web-component": "^0.0.14",
+    "@papit/button": "^0.1.10",
+    "@cards/share": "*",
+    "@papit/input": "^0.0.10",
+    "@cards/deck": "*",
+    "@papit/radio": "^0.0.11"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "papit": {
+    "publish": false,
+    "type": "web-component",
+    "main": "lobby",
+    "htmlprefix": "cd",
+    "components": {
+      "lobby": {
+        "className": "Lobby",
+        "htmlprefix": "cd"
+      }
+    }
+  }
+}

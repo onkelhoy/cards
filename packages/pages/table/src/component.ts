@@ -1,10 +1,11 @@
 import { CustomElement } from "@papit/web-component";
-import { nameOf, pileId, playable, rankOf, RANKS, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
+import { nameOf, pileId, playable, rankOf, RANKS, stuck, SUITS, type Action, type CardView, type PileDef, type PileView, type View } from "@cards/deck";
 import "@cards/card";
 import type { Card } from "@cards/card";
 import "@cards/share";
 import type { Share } from "@cards/share";
 import "@papit/dialog";
+import "@papit/switch";
 
 import { layout, pileName, TALL, type Layout } from "./layout";
 import sheet from "./style.css" with { type: "css" };
@@ -79,11 +80,6 @@ export class Table extends CustomElement {
             </header>
             <p class="note" role="status"></p>
             <div class="board">
-                <div class="wait" hidden>
-                    <strong class="title"></strong>
-                    <cd-share no-scan hidden></cd-share>
-                    <span class="who"></span>
-                </div>
             </div>
             <div class="bar"></div>
             <pap-dialog class="menu-sheet" header="Table" close-outside-click>
@@ -158,10 +154,13 @@ export class Table extends CustomElement {
 
         this.paintSeats(view);
         this.paintBar(view);
-        this.paintWait(view);
         if (this.peeking) this.paintPeek();
         const note = this.$(".note");
-        if (!note.classList.contains("nope")) note.textContent = view.note.text;
+        if (!note.classList.contains("nope"))
+        {
+            note.textContent = this.myTurn ? `Your turn. ${view.note.text}` : view.note.text;
+            note.classList.toggle("mine", this.myTurn);
+        }
 
         const { clientWidth: width, clientHeight: height } = board;
         if (!width || !height) return;
@@ -241,8 +240,11 @@ export class Table extends CustomElement {
     }
 
     private paintSeats(view: View) {
-        const others = view.seats.filter(seat => seat.id !== view.me);
-        this.$(".seats").replaceChildren(...others.map(seat => {
+        // me first, then the others in the order they play
+        const at = view.seats.findIndex(seat => seat.id === view.me);
+        const seats = [...view.seats.slice(at), ...view.seats.slice(0, at)];
+        this.$(".seats").replaceChildren(...seats.map(seat => {
+            const me = seat.id === view.me;
             const piles = view.piles.filter(pile => pile.owner === seat.id);
             const hand = piles.find(pile => this.def(pile).layout === "hand");
             const front = piles.filter(pile => pile !== hand && pile.count).map(pile => {
@@ -255,8 +257,8 @@ export class Table extends CustomElement {
             const state = !seat.here ? " (away)" : seat.out ? " ✓ out" : view.phase === "setup" && seat.ready ? " ✓" : "";
             const line = document.createElement("small");
             line.textContent = [hand ? `✋${hand.count}` : "", front.join(" ")].filter(Boolean).join("  ");
-            button.append(seat.name + state, line);
-            button.addEventListener("click", () => this.peek(seat.id));
+            button.append((me ? "You" : seat.name) + state, line);
+            if (!me) button.addEventListener("click", () => this.picked.size ? this.give(seat.id) : this.peek(seat.id));
             return button;
         }));
     }
@@ -265,19 +267,22 @@ export class Table extends CustomElement {
         const buttons: [string, () => void, boolean?][] = [];
         const { rules } = this, me = this.me;
         const picked = [...this.picked];
-        if (view.phase === "wait" || view.phase === "over")
+        if (view.phase === "over")
         {
-            if (this.hosting) buttons.push([view.phase === "over" ? "Deal again" : "Deal", () => this.act({ type: "deal" }), true]);
+            if (this.hosting) buttons.push(["Play again", () => this.act({ type: "deal" }), true], ["Change game", () => this.act({ type: "setup", preset: view.preset, decks: view.decks })]);
         }
         else if (me?.dealt)
         {
             if (view.phase === "setup") buttons.push([me.ready ? "Not ready" : "Ready", () => this.act({ type: "ready", ready: !me.ready }), !me.ready]);
+            if (rules && view.phase === "setup" && picked.some(id => this.holder(id)?.def !== rules.hand)) buttons.push(["Pick up", () => this.send(pileId(rules.hand, view.me))]);
             if (rules && view.phase === "play")
             {
                 const pile = this.pile(rules.play), draw = this.pile(rules.draw);
                 if (picked.length) buttons.push(["Play", () => this.send(rules.play), true]);
                 if (this.myTurn && draw?.count) buttons.push(["Guess", () => this.act({ type: "guess" })]);
                 if (this.myTurn && pile?.count) buttons.push(["Pick up", () => this.act({ type: "pickup" })]);
+                const mine = view.piles.filter(other => other.owner === view.me).flatMap(other => other.cards);
+                if (this.myTurn && stuck(rules, mine, draw?.count ?? 0, pile?.count ?? 0)) buttons.push(["Pass", () => this.act({ type: "pass" }), true]);
             }
             if (!rules)
             {
@@ -294,15 +299,6 @@ export class Table extends CustomElement {
         this.$(".bar").replaceChildren(...buttons.map(([text, run, main]) => button(text, run, main ? "main" : "")));
     }
 
-    private paintWait(view: View) {
-        const wait = this.$(".wait");
-        wait.hidden = view.phase !== "wait";
-        if (wait.hidden) return;
-        this.$(".title").textContent = `${view.preset.name}, ${view.decks} ${view.decks > 1 ? "decks" : "deck"}`;
-        const names = view.seats.map(seat => seat.name).join(", ");
-        this.$(".who").textContent = `At the table: ${names}${this.hosting ? "" : ". The host deals."}`;
-    }
-
     private paintMenu() {
         const view = this._view;
         if (!view) return;
@@ -311,8 +307,15 @@ export class Table extends CustomElement {
         const items: HTMLElement[] = [];
         if (this.hosting)
         {
-            if (view.phase !== "wait") items.push(item("New deal", { type: "deal" }));
-            if (view.preset.rules) items.push(item(view.strict ? "Rules off (free play)" : "Rules on", { type: "strict", on: !view.strict }));
+            items.push(item("Deal again", { type: "deal" }), item("Change game", { type: "setup", preset: view.preset, decks: view.decks }));
+            if (view.preset.rules)
+            {
+                const label = document.createElement("label"), rules = document.createElement("pap-switch") as HTMLElement & { checked?: boolean };
+                label.append("Watch the rules", rules);
+                rules.checked = view.strict;
+                rules.addEventListener("change", () => { if (!!rules.checked !== this._view?.strict) this.act({ type: "strict", on: !!rules.checked }); });
+                items.push(label);
+            }
         }
         items.push(item("Leave", () => this.dispatchEvent(new CustomEvent("leave"))));
         this.$(".actions").replaceChildren(...items);
@@ -325,6 +328,21 @@ export class Table extends CustomElement {
     }
 
     // ------------------------------------------------------------------ someone else's cards
+
+    /** Hands someone the cards I hold: to the same card in front of them, else to a place that's open. */
+    private give(seat: string) {
+        const view = this._view!, rank = this.rank([...this.picked][0]);
+        const piles = view.piles.filter(pile => pile.owner === seat && this.def(pile).layout !== "hand");
+        const up = (pile: PileView) => pile.cards.find(card => card.up)?.face;
+        const to = this.rules
+            ? piles.find(pile => up(pile) && rankOf(up(pile)!) === rank) ?? piles.find(pile => !up(pile))
+            : piles.length === 1 ? piles[0] : undefined;
+        if (to && !(this.rules && view.phase !== "setup")) return this.send(to.id);
+        if (!this.rules) return this.peek(seat);
+        this.picked.clear();
+        const name = view.seats.find(other => other.id === seat)?.name;
+        this.nope(view.phase === "setup" ? `${name} has no ${rank} face up` : "Only before the game starts");
+    }
 
     private peek(seat: string) {
         this.peeking = seat;
@@ -420,7 +438,7 @@ export class Table extends CustomElement {
         if (this.picked.size) return this.send(id);
         const tap = this.def(pile).tap;
         // with rules the draw pile deals itself, and guessing has its own button
-        if (!tap || this.rules || view.phase === "wait") return;
+        if (!tap || this.rules) return;
         const own = view.preset.piles.find(def => def.id === tap.to)?.owner === "player";
         const to = own ? pileId(tap.to, view.me) : tap.to;
         if (pile.count) this.act({ type: "move", from: id, to });
@@ -476,11 +494,16 @@ export class Table extends CustomElement {
         if (seat || (over && this.holder(drag.ids[0])?.id !== over))
         {
             this.picked = new Set(drag.ids);
-            if (seat) { this.paint(); return this.peek(seat); }
+            if (seat) return seat === this._view?.me ? this.drop() : this.give(seat);
             return this.send(over!);
         }
         this.paint();
     };
+
+    private drop() {
+        this.picked.clear();
+        this.paint();
+    }
 
     private handleCancel = () => {
         this.drag = null;

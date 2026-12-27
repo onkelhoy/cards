@@ -42,7 +42,8 @@
     "@papit/dialog": "^0.0.17",
     "@cards/deck": "*",
     "@cards/card": "*",
-    "@cards/share": "*"
+    "@cards/share": "*",
+    "@papit/switch": "^0.1.13"
   },
   "devDependencies": {
     "typescript": "5.9.3"

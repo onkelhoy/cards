@@ -1,61 +1,67 @@
 import { bind, CustomElement, html, property } from "@papit/web-component";
 import "@papit/button";
-import { PRESETS } from "@cards/deck";
+import "@papit/input";
 import "@cards/share";
 import type { ScanEvent } from "@cards/share";
 
 import sheet from "./style.css" with { type: "css" };
 
-export type StartEvent = { how: "host" | "alone"; preset: string; decks: number };
-
 /**
- * The first screen: who I am, which game, host it or play alone, or join someone's.
+ * The first screen: create a game or join one, with its code or the camera.
  *
  * @element cd-home
- * @fires name `CustomEvent<string>` @fires start `CustomEvent<StartEvent>` @fires join `CustomEvent<string>` the code
+ * @fires create @fires join `CustomEvent<string>` the code
  */
 export class Home extends CustomElement {
     static sheet = sheet;
 
-    @property({ type: String, rerender: true }) name: string = "";
     @property({ type: String, rerender: true }) error: string = "";
-    private preset = PRESETS[0].id;
+    @property({ type: Boolean, rerender: true }) joining: boolean = false;
 
     @bind
-    private handleName(event: Event) {
-        this.fire("name", (event.target as HTMLInputElement).value);
+    private handleCreate() {
+        this.dispatchEvent(new CustomEvent("create"));
     }
 
     @bind
-    private handlePreset(event: Event) {
-        this.preset = (event.target as HTMLInputElement).value;
-        const max = PRESETS.find(preset => preset.id === this.preset)?.players[1];
-        this.shadowRoot?.querySelector(".host")?.toggleAttribute("hidden", max === 1);
+    private handleJoining() {
+        this.joining = !this.joining;
+        this.error = "";
     }
-
-    private start(how: StartEvent["how"]) {
-        const decks = Number(this.shadowRoot?.querySelector<HTMLSelectElement>("select")?.value) || 1;
-        this.fire("start", { how, preset: this.preset, decks });
-    }
-
-    @bind private handleHost() { this.start("host"); }
-    @bind private handleAlone() { this.start("alone"); }
 
     @bind
-    private handleJoin(event: Event) {
-        event.preventDefault();
-        const code = this.shadowRoot?.querySelector<HTMLInputElement>("[name='code']")?.value ?? "";
-        this.fire("join", code);
+    private handleJoin() {
+        const code = this.shadowRoot?.querySelector<HTMLElement & { value: unknown }>("pap-input")?.value;
+        this.dispatchEvent(new CustomEvent("join", { detail: String(code ?? "") }));
+    }
+
+    @bind
+    private handleKey(event: KeyboardEvent) {
+        if (event.key === "Enter") this.handleJoin();
     }
 
     @bind
     private handleScan(event: CustomEvent<ScanEvent>) {
         event.stopPropagation();
-        if (event.detail.code) this.fire("join", event.detail.code);
+        if (event.detail.code) this.dispatchEvent(new CustomEvent("join", { detail: event.detail.code }));
     }
 
-    private fire(type: string, detail: unknown) {
-        this.dispatchEvent(new CustomEvent(type, { detail }));
+    private start() {
+        return html`
+            <pap-button size="large" @click="${this.handleCreate}">Create game</pap-button>
+            <pap-button size="large" @click="${this.handleJoining}">Join game</pap-button>
+        `;
+    }
+
+    private join() {
+        return html`
+            <div class="code">
+                <pap-input name="code" aria-label="Game code" placeholder="CODE" maxlength="8" autocomplete="off" @keydown="${this.handleKey}"></pap-input>
+                <pap-button size="large" @click="${this.handleJoin}">Join</pap-button>
+            </div>
+            <cd-share @scan="${this.handleScan}"></cd-share>
+            <pap-button variant="clear" class="back" @click="${this.handleJoining}">Back</pap-button>
+        `;
     }
 
     render() {
@@ -63,34 +69,7 @@ export class Home extends CustomElement {
             <main>
                 <h1>Cards</h1>
                 ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ""}
-                <label class="line">Your name <input name="name" maxlength="16" autocomplete="nickname" value="${this.name}" @input="${this.handleName}" /></label>
-
-                <section>
-                    <h2>Join a game</h2>
-                    <form class="row" @submit="${this.handleJoin}">
-                        <input name="code" aria-label="Game code" placeholder="CODE" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-                        <pap-button @click="${this.handleJoin}">Join</pap-button>
-                        <cd-share @scan="${this.handleScan}"></cd-share>
-                    </form>
-                </section>
-
-                <fieldset>
-                    <legend>Start a game</legend>
-                    ${PRESETS.map((preset, i) => html`
-                        <label class="preset">
-                            <input type="radio" name="preset" value="${preset.id}" ${i === 0 ? "checked" : ""} @change="${this.handlePreset}" />
-                            <strong>${preset.name}</strong>
-                            <small>${preset.about ?? ""}</small>
-                        </label>
-                    `)}
-                    <label class="line">Decks
-                        <select name="decks"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
-                    </label>
-                </fieldset>
-                <div class="row">
-                    <pap-button class="host" @click="${this.handleHost}">Host with friends</pap-button>
-                    <pap-button @click="${this.handleAlone}">Play alone</pap-button>
-                </div>
+                ${this.joining ? this.join() : this.start()}
             </main>
         `;
     }

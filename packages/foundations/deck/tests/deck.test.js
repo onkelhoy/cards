@@ -151,18 +151,41 @@ test("the last one with cards is the skitgubbe", () => {
     assert.match(s.state.note.text, /P2 is the skitgubbe/);
 });
 
-test("before the start: group on anyone's, swap your own, always 3 in hand", () => {
-    const s = scene({ hands: [["S4", "H9", "DK"], ["C5"]], draw: ["D2", "D3", "D5"], slots: { "0a": { down: ["C2"], up: ["C7"] }, "1a": { down: ["C3"], up: ["H4"] } } });
+test("before the start: same on same, an open place takes anything from anyone", () => {
+    const s = scene({ hands: [["S4", "H9", "DK"], ["C5", "C6", "H8"]], draw: ["D2", "D3", "D5"], slots: { "0a": { down: ["C2"], up: ["C7"] }, "1a": { down: ["C3"], up: ["H4"] } } });
     let state = s.state;
     state.phase = "setup";
-    const id = face => state.piles.flatMap(other => other.cards).find(card => card.face === face).id;
-    const move = (face, to) => { state = act(state, s.seats[0], { type: "move", cards: [id(face)], to }); };
-    move("S4", `${s.seats[1]}:a`);
-    assert.equal(pile(state, `${s.seats[0]}:hand`).cards.length, 3);
-    assert.throws(() => move("H9", `${s.seats[1]}:a`), /someone else/);
-    move("DK", `${s.seats[0]}:a`);
-    assert.deepEqual(pile(state, `${s.seats[0]}:a`).cards.map(card => card.face), ["C2", "DK"]);
-    assert.ok(pile(state, `${s.seats[0]}:hand`).cards.some(card => card.face === "C7" && !card.up));
+    const [me, other] = s.seats;
+    const id = face => state.piles.flatMap(pile => pile.cards).find(card => card.face === face).id;
+    const move = (who, face, to) => { state = act(state, who, { type: "move", cards: [id(face)], to }); };
+    const faces = where => pile(state, where).cards.map(card => card.face);
+    move(me, "S4", `${other}:a`);
+    assert.equal(faces(`${me}:hand`).length, 3);
+    assert.throws(() => move(me, "H9", `${other}:a`), /another 4/);
+    assert.throws(() => move(me, "DK", `${me}:a`), /another 7/);
+    assert.throws(() => move(me, "C2", `${me}:hand`), /hidden/);
+    move(me, "C7", `${me}:hand`);
+    assert.throws(() => act(state, me, { type: "ready", ready: true }), /each/);
+    move(other, "H8", `${me}:a`);
+    assert.deepEqual(faces(`${me}:a`), ["C2", "H8"]);
+    assert.throws(() => move(me, "DK", `${me}:a`), /another 8/);
+});
+
+test("never out on a 2, 10 or ace", () => {
+    const s = scene({ hands: [["SA"], ["C5"]], play: ["C8"] });
+    assert.throws(() => s.go(0, "SA"), /go out/);
+    s.does(0, "pickup");
+    const hidden = scene({ hands: [[], ["C5"]], play: ["C8"], slots: { "0a": { down: ["S10"] } } });
+    hidden.go(0, "S10");
+    assert.deepEqual(hidden.faces(`${hidden.seats[0]}:hand`), ["C8", "S10"]);
+    const alone = scene({ hands: [["SA", "HA"], ["C5", "C6"]] });
+    assert.throws(() => alone.go(0, "SA", "HA"), /go out/);
+    const none = scene({ hands: [["SA"], ["C5", "C6"]] });
+    none.does(0, "pass");
+    assert.equal(none.state.turn, none.seats[1]);
+    assert.throws(() => none.does(1, "pass"), /Play/);
+    const more = scene({ hands: [["SA"], ["C5"]], slots: { "0a": { down: ["S3"] } } });
+    more.go(0, "SA");
 });
 
 test("rules off: a plain deck, turns only if wanted", () => {
@@ -212,7 +235,10 @@ test("whole games: bots get to an end and no card is ever lost", () => {
             const action = lead
                 ? { type: "move", to: "pile", cards: lead.face ? fit.filter(card => rankOf(card.face) === rankOf(lead.face)).map(card => card.id) : [lead.id] }
                 : { type: view.piles.find(other => other.id === "draw").count && rnd(2) ? "guess" : "pickup" };
-            state = act(state, me, action, { rnd });
+            const tries = [action, ...hand.length ? [{ type: "pickup" }, { type: "pass" }, ...hand.map(card => ({ type: "move", to: "pile", cards: [card.id] }))] : [{ type: "pickup" }, { type: "pass" }]];
+            let done = false;
+            for (const next of tries) if (!done) try { state = act(state, me, next, { rnd }); done = true; } catch { /* the next one */ }
+            assert.ok(done, "there's always something to do");
             assert.equal(total(state), 52 * decks);
         }
         if (state.phase === "over") ended++;

@@ -1,7 +1,10 @@
 :host {
     display: flex;
     flex-direction: column;
-    block-size: 100%;
+    /* its own height and colour: the table needs nothing from the page's css */
+    block-size: 100dvh;
+    background: #1f5c3f;
+    color-scheme: light;
     box-sizing: border-box;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     color: white;
@@ -89,6 +92,10 @@ header {
     font-weight: 700;
 }
 
+.note.mine {
+    font-weight: 700;
+}
+
 .board {
     position: relative;
     flex: 1;
@@ -170,28 +177,6 @@ cd-card.drag {
     font-weight: 700;
 }
 
-.wait {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    display: grid;
-    align-content: safe center;
-    justify-items: center;
-    gap: 14px;
-    padding: 16px;
-    overflow: auto;
-    text-align: center;
-}
-
-.wait cd-share {
-    max-inline-size: 24rem;
-    padding: 16px;
-    border-radius: 12px;
-    background: white;
-    color: #111;
-    text-align: start;
-}
-
 .sheet {
     display: grid;
     gap: 10px;
@@ -200,6 +185,13 @@ cd-card.drag {
 
 .sheet button {
     background: rgb(127 127 127 / .2);
+}
+
+.sheet label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    min-block-size: 44px;
 }
 
 .sheet dl {

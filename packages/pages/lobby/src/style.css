@@ -1,0 +1,139 @@
+:host {
+    display: grid;
+    align-content: safe center;
+    justify-items: center;
+    box-sizing: border-box;
+    block-size: 100dvh;
+    overflow-y: auto;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    background: #1f5c3f;
+    color: #111;
+    color-scheme: light;
+}
+
+:host([hidden]) {
+    display: none;
+}
+
+main {
+    display: grid;
+    gap: 20px;
+    box-sizing: border-box;
+    inline-size: min(100%, 26rem);
+    padding: 20px;
+    border-radius: 14px;
+    background: white;
+}
+
+@media (min-width: 800px) {
+    main {
+        grid-template-columns: 1fr 1.2fr;
+        gap: 32px;
+        inline-size: min(100%, 52rem);
+        padding: 32px;
+    }
+}
+
+section {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    min-inline-size: 0;
+}
+
+h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+p {
+    margin: 0;
+}
+
+/* on a phone everything up to Start should fit without scrolling */
+@media (max-width: 799px) {
+    cd-share::part(link) {
+        display: none;
+    }
+
+    cd-share::part(qr) {
+        inline-size: 9.5rem;
+    }
+}
+
+.pending {
+    display: grid;
+    place-items: center;
+    min-block-size: 12rem;
+    padding: 16px;
+    border-radius: 8px;
+    background: #f1f1f1;
+    text-align: center;
+}
+
+ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+li {
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: #e4efe9;
+}
+
+.line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.line pap-input {
+    inline-size: 11rem;
+    font-size: 16px;
+}
+
+.games {
+    display: grid;
+    gap: 12px;
+}
+
+/* takes what the marker leaves, else the marker gets squeezed */
+.game {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.game small {
+    color: #555;
+}
+
+.decks {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+pap-button {
+    box-sizing: border-box;
+    min-block-size: 44px;
+    border-radius: 8px;
+}
+
+.start {
+    min-block-size: 52px;
+}
+
+.error {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #7c1d1d;
+    color: white;
+}

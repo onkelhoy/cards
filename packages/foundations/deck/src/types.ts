@@ -44,6 +44,8 @@ export type Rules = {
     burn: Rank[];
     /** This many of a rank in a row removes the pile too. 0: off. */
     row: number;
+    /** Nobody gets rid of their last cards with these. */
+    noExit: Rank[];
     /** Cards in hand while there are cards to draw. */
     hold: number;
 };

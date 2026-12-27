@@ -42,7 +42,8 @@
     "@cards/deck": "*",
     "@cards/net": "*",
     "@cards/home": "*",
-    "@cards/table": "*"
+    "@cards/table": "*",
+    "@cards/lobby": "*"
   },
   "devDependencies": {
     "typescript": "5.9.3"

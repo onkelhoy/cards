@@ -1,7 +1,9 @@
 import { PRESETS, type Action } from "@cards/deck";
 import { cleanName, clearInvite, loadName, saveName, Session } from "@cards/net";
 import "@cards/home";
-import type { Home, StartEvent } from "@cards/home";
+import type { Home } from "@cards/home";
+import "@cards/lobby";
+import type { Lobby } from "@cards/lobby";
 import "@cards/table";
 import type { Table } from "@cards/table";
 
@@ -17,14 +19,16 @@ const WHY: Record<string, string> = {
 /** The app: home until there's a table. A reload goes back to the table, an invite link straight to it. */
 export async function startApp(root: HTMLElement = document.body) {
     const home = document.createElement("cd-home") as Home, table = document.createElement("cd-table") as Table;
+    const lobby = document.createElement("cd-lobby") as Lobby;
     const busy = document.createElement("div"), text = document.createElement("span"), stop = document.createElement("button");
     busy.className = "busy";
     busy.setAttribute("role", "status");
     stop.textContent = "Cancel";
     busy.append(text, stop);
-    home.name = loadName();
-    table.hidden = busy.hidden = true;
-    root.append(home, table, busy);
+    let name = loadName();
+    lobby.name = name;
+    table.hidden = lobby.hidden = busy.hidden = true;
+    root.append(home, lobby, table, busy);
 
     let session: Session | null = null;
     let wake: WakeLockSentinel | null = null;
@@ -33,9 +37,8 @@ export async function startApp(root: HTMLElement = document.body) {
         busy.hidden = !message;
         text.textContent = message ?? "";
     };
-    const show = (playing: boolean) => {
-        home.hidden = playing;
-        table.hidden = !playing;
+    const show = (screen: HTMLElement) => {
+        for (const other of [home, lobby, table]) other.hidden = other !== screen;
     };
     /** A phone that dims drops everyone's connection. */
     const awake = () => {
@@ -44,22 +47,29 @@ export async function startApp(root: HTMLElement = document.body) {
     document.addEventListener("visibilitychange", awake);
 
     /** Opens a session and does `go` with it, the home screen with the reason when that fails. */
-    async function open(message: string, go: (session: Session) => Promise<unknown> | void) {
+    async function open(message: string | null, go: (session: Session) => Promise<unknown> | void) {
         session?.leave();
-        const mine = session = new Session(cleanName(home.name));
+        const mine = session = new Session(cleanName(name));
         home.error = "";
         wait(message);
         mine.on("view", view => {
             if (mine !== session) return;
             table.invite = mine.code && mine.link ? { code: mine.code, link: mine.link } : null;
-            table.view = view;
-            show(true);
+            lobby.invite = table.invite;
+            lobby.view = table.view = view;
+            show(view.phase === "wait" ? lobby : table);
             wait(null);
             awake();
         });
-        mine.on("nope", why => table.nope(why));
+        mine.on("nope", why => {
+            lobby.error = why;
+            table.nope(why);
+        });
         mine.on("status", status => {
             if (mine !== session) return;
+            // my own table is there already, only the code is still to come
+            lobby.status = status === "waking" ? "Waking the server for a code, this can take a minute…" : "";
+            if (mine.view && !mine.code) return;
             if (status === "waking") wait("Waking the server, this can take a minute…");
             else if (status === "reconnecting") wait("Finding the table…");
             else if (mine.view) wait(null);
@@ -67,7 +77,8 @@ export async function startApp(root: HTMLElement = document.body) {
         mine.on("end", reason => {
             if (mine !== session) return;
             session = null;
-            show(false);
+            show(home);
+            lobby.error = "";
             wait(null);
             void wake?.release();
             home.error = reason ? WHY[reason] ?? "The table is gone." : "";
@@ -87,22 +98,22 @@ export async function startApp(root: HTMLElement = document.body) {
     }
 
     stop.addEventListener("click", () => session?.cancel());
-    home.addEventListener("name", event => {
-        home.name = (event as CustomEvent<string>).detail;
-        saveName(home.name);
+    home.addEventListener("create", () => void open(null, mine => mine.create(PRESETS[0])));
+    lobby.addEventListener("name", event => {
+        name = (event as CustomEvent<string>).detail;
+        saveName(name);
+        session?.rename(name);
     });
-    home.addEventListener("start", event => {
-        const { how, preset: id, decks } = (event as CustomEvent<StartEvent>).detail;
-        const preset = PRESETS.find(other => other.id === id)!;
-        void open("Setting the table…", mine => how === "alone" ? mine.alone(preset, decks) : mine.host(preset, decks));
-    });
+    for (const screen of [lobby, table])
+    {
+        screen.addEventListener("act", event => session?.act((event as CustomEvent<Action>).detail));
+        screen.addEventListener("leave", () => session?.leave());
+    }
     home.addEventListener("join", event => void open("Finding the table…", mine => mine.join((event as CustomEvent<string>).detail)));
-    table.addEventListener("act", event => session?.act((event as CustomEvent<Action>).detail));
-    table.addEventListener("leave", () => session?.leave());
 
     const code = Session.invited();
     clearInvite();
     if (code) await open("Finding the table…", mine => mine.join(code));
     else if (Session.left) await open("Back to the table…", mine => mine.resume());
-    return { home, table, get session() { return session; } };
+    return { home, lobby, table, get session() { return session; } };
 }

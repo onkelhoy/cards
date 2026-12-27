@@ -11,6 +11,13 @@ export function fits(rules: Rules, top: Face | undefined, face: Face) {
 
 const topOf = (pile: Pick<Pile, "cards">) => pile.cards[pile.cards.length - 1];
 
+/** All I have left are cards nobody can go out with, and there's no pile to pick up either: only passing is left. */
+export function stuck(rules: Rules, mine: { face?: Face }[], draw: number, play: number) {
+    if (draw || play || !mine.length || mine.some(card => !card.face)) return false;
+    const rank = rankOf(mine[0].face!);
+    return rules.noExit.includes(rank) && mine.every(card => rankOf(card.face!) === rank);
+}
+
 /** Could I play this now? For showing it, the host decides. */
 export function playable(view: View, face: Face): boolean {
     const rules = view.preset.rules;
@@ -27,6 +34,11 @@ export function referee(state: State, me: string, action: Action) {
     const play = pileOf(state, rules.play);
     const hand = pileOf(state, pileId(rules.hand, me));
     const slots = rules.slots.map(slot => pileOf(state, pileId(slot, me)));
+
+    /** Would I be out without these? */
+    const last = (cards: Card[]) => !draw.cards.length && [hand, ...slots].every(pile => pile.cards.every(card => cards.includes(card)));
+    const exits = (cards: Card[]) => last(cards) && rules.noExit.includes(rankOf(cards[0].face));
+    const special = rules.noExit.join(", ");
 
     const refill = () => {
         while (hand.cards.length < rules.hold && draw.cards.length) put(state, [topOf(draw)], hand);
@@ -91,6 +103,15 @@ export function referee(state: State, me: string, action: Action) {
         const card = topOf(draw) ?? refuse("Nothing left to guess with");
         return attempt(card);
     }
+    if (action.type === "pass")
+    {
+        myTurn();
+        const mine = [...hand.cards, ...slots.flatMap(slot => slot.cards.map(card => card.up ? card : { ...card, face: "" }))];
+        if (!stuck(rules, mine, draw.cards.length, play.cards.length)) refuse("Play, guess or pick up the pile");
+        state.last = null;
+        state.turn = nextSeat(state, me);
+        return say(state, `${seatName(state, me)} can't go out on that and passed`);
+    }
     if (action.type !== "move") return refuse("Not with the rules on");
 
     const picked = pick(state, action);
@@ -122,38 +143,38 @@ export function referee(state: State, me: string, action: Action) {
     if (state.turn !== me && !(state.last?.seat === me && state.last.rank === rank)) myTurn();
     const top = topOf(play);
     if (!fits(rules, top?.face, cards[0].face)) refuse(`Needs ${rankOf(top.face)} or higher`);
+    if (exits(cards)) refuse(`You can't go out on ${special}`);
     put(state, cards, play);
     played(cards);
 
     /** A card nobody has seen: it fits, or the pile is yours. */
     function attempt(card: Card) {
-        const ok = fits(rules, topOf(play)?.face, card.face);
+        const exit = exits([card]);
+        const ok = fits(rules, topOf(play)?.face, card.face) && !exit;
         put(state, [card], play);
         if (ok) return played([card]);
+        if (exit) return pickup(`${seatName(state, me)} can't go out on ${rankOf(card.face)} and picked it up`);
         pickup(`${seatName(state, me)} tried a ${rankOf(card.face)} and picked up the pile`);
     }
 
-    /** Before the start: group the same cards on anyone's piles, swap your own, always `hold` in hand. */
+    /**
+     * Before the start: the same cards go together, on anyone's piles. Picking up what lies in front leaves
+     * that place open, and then anyone can put anything there. Always `hold` in hand.
+     */
     function arrange() {
         const seat = state.seats.find(other => other.id === me)!;
         if (seat.ready) refuse("You already pressed ready");
         const to = pileOf(state, action.type === "move" ? action.to : "");
-        if (to === draw || !to.owner || to.id === pileId(rules.hand, to.owner)) refuse("Put it on one of the three piles");
-        const kind = rankOf(cards[0].face);
-        if (picked.some(({ card, pile }) => (pile !== hand && !slots.includes(pile)) || (pile !== hand && !card.up))) refuse("That's not yours to move");
+        if (!to.owner || (to !== hand && to.id === pileId(rules.hand, to.owner))) refuse("Put it on one of the three piles");
+        if (picked.some(({ pile }) => pile !== hand && !slots.includes(pile))) refuse("That's not yours");
+        if (picked.some(({ card, pile }) => pile !== hand && !card.up)) refuse("The hidden ones stay where they are");
         if (picked.some(({ pile }) => pile === to)) return;
-        if (cards.some(card => rankOf(card.face) !== kind)) refuse("Only cards of the same kind together");
+        if (to === hand) return put(state, cards, hand);
 
-        const lying = to.cards.filter(card => card.up);
-        const same = lying.length > 0 && rankOf(lying[0].face) === kind;
-        if (!same)
-        {
-            if (to.owner !== me) refuse("Only the same card goes on someone else's");
-            if (state.seats.find(other => other.id === to.owner)?.ready) refuse("They already pressed ready");
-            const source = picked[0].pile;
-            // a swap: what lay there goes where these came from
-            if (lying.length) put(state, lying, source);
-        }
+        const kind = rankOf(cards[0].face);
+        if (cards.some(card => rankOf(card.face) !== kind)) refuse("Only cards of the same kind together");
+        const lying = to.cards.find(card => card.up);
+        if (lying && rankOf(lying.face) !== kind) refuse(`Only another ${rankOf(lying.face)} goes there`);
         put(state, cards, to);
         refill();
     }

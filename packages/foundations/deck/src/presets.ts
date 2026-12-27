@@ -27,8 +27,10 @@ const skitgubbe: Preset = {
     notes: {
         "2": "on anything, and anything goes on it",
         "10": "on anything, removes the pile, go again",
+        "2, 10, A": "never your last card",
         "4 in a row": "removes the pile, go again",
         "same card": "add more of what you just played, until the next one plays",
+        "before the start": "same card on same card, yours or theirs. A place with nothing face up is open to anyone, so be quick",
     },
     rules: {
         kind: "climb",
@@ -40,6 +42,7 @@ const skitgubbe: Preset = {
         order: RANKS,
         wild: ["2", "10"],
         burn: ["10"],
+        noExit: ["2", "10", "A"],
         row: 4,
         hold: 3,
     },
