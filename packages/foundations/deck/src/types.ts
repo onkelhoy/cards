@@ -1,3 +1,5 @@
+import type { Draft } from "./draft";
+
 /** `S` spades, `H` hearts, `D` diamonds, `C` clubs, then the rank: `S10`, `HA`. Jokers are `X`. */
 export type Face = string;
 export type Rank = "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" | "A" | "X";
@@ -67,6 +69,8 @@ export type Preset = {
     /** What cards mean, shown to the players. */
     notes?: Record<string, string>;
     rules?: Rules;
+    /** What it was made from, to save or change it. */
+    draft?: Draft;
 };
 
 export type Seat = {

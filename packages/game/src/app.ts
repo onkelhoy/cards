@@ -1,9 +1,11 @@
-import { PRESETS, type Action } from "@cards/deck";
-import { cleanName, clearInvite, loadName, saveName, Session } from "@cards/net";
+import { newDraft, PRESETS, toPreset, type Action, type Draft } from "@cards/deck";
+import { cleanName, clearInvite, loadGames, loadName, receiveGame, removeGame, saveGame, saveName, Session } from "@cards/net";
 import "@cards/home";
 import type { Home } from "@cards/home";
 import "@cards/lobby";
 import type { Lobby } from "@cards/lobby";
+import "@cards/editor";
+import type { Editor } from "@cards/editor";
 import "@cards/table";
 import type { Table } from "@cards/table";
 
@@ -20,6 +22,7 @@ const WHY: Record<string, string> = {
 export async function startApp(root: HTMLElement = document.body) {
     const home = document.createElement("cd-home") as Home, table = document.createElement("cd-table") as Table;
     const lobby = document.createElement("cd-lobby") as Lobby;
+    const editor = document.createElement("cd-editor") as Editor;
     const busy = document.createElement("div"), text = document.createElement("span"), stop = document.createElement("button");
     busy.className = "busy";
     busy.setAttribute("role", "status");
@@ -27,10 +30,13 @@ export async function startApp(root: HTMLElement = document.body) {
     busy.append(text, stop);
     let name = loadName();
     lobby.name = name;
-    table.hidden = lobby.hidden = busy.hidden = true;
-    root.append(home, lobby, table, busy);
+    table.hidden = lobby.hidden = editor.hidden = busy.hidden = true;
+    root.append(home, lobby, editor, table, busy);
+    const games = () => { lobby.presets = [...PRESETS, ...loadGames().map(({ draft }) => toPreset(draft))]; };
+    games();
 
     let session: Session | null = null;
+    let kept: unknown = null;
     let wake: WakeLockSentinel | null = null;
 
     const wait = (message: string | null) => {
@@ -38,7 +44,7 @@ export async function startApp(root: HTMLElement = document.body) {
         text.textContent = message ?? "";
     };
     const show = (screen: HTMLElement) => {
-        for (const other of [home, lobby, table]) other.hidden = other !== screen;
+        for (const other of [home, lobby, editor, table]) other.hidden = other !== screen;
     };
     /** A phone that dims drops everyone's connection. */
     const awake = () => {
@@ -57,7 +63,14 @@ export async function startApp(root: HTMLElement = document.body) {
             table.invite = mine.code && mine.link ? { code: mine.code, link: mine.link } : null;
             lobby.invite = table.invite;
             lobby.view = table.view = view;
-            show(view.phase === "wait" ? lobby : table);
+            // someone joining doesn't take me out of the game I'm making
+            if (view.phase !== "wait" || editor.hidden) show(view.phase === "wait" ? lobby : table);
+            if (view.phase !== "wait" && view.me !== view.host && view.preset !== kept)
+            {
+                kept = view.preset;
+                receiveGame(view.preset.draft);
+                games();
+            }
             wait(null);
             awake();
         });
@@ -104,6 +117,30 @@ export async function startApp(root: HTMLElement = document.body) {
         saveName(name);
         session?.rename(name);
     });
+    lobby.addEventListener("edit", event => {
+        const now = session?.view?.preset.draft;
+        const old = (event as CustomEvent<boolean>).detail && now ? now : null;
+        const mine = !!old && loadGames().some(game => game.mine && game.draft.id === old.id);
+        // only my own is changed, of any other I make my own
+        editor.open(old ? { ...structuredClone(old), ...(mine ? {} : { id: crypto.randomUUID(), name: `My ${old.name}`, author: cleanName(name) }) } : { ...newDraft(), author: cleanName(name) }, mine);
+        show(editor);
+    });
+    const pick = (draft: Draft | null) => {
+        games();
+        const preset = draft ? toPreset(draft) : PRESETS[0];
+        show(lobby);
+        session?.act({ type: "setup", preset, decks: preset.decks });
+    };
+    editor.addEventListener("save", event => {
+        const draft = (event as CustomEvent<Draft>).detail;
+        saveGame(draft);
+        pick(draft);
+    });
+    editor.addEventListener("remove", event => {
+        removeGame((event as CustomEvent<string>).detail);
+        pick(null);
+    });
+    editor.addEventListener("cancel", () => show(lobby));
     for (const screen of [lobby, table])
     {
         screen.addEventListener("act", event => session?.act((event as CustomEvent<Action>).detail));

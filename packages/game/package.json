@@ -43,7 +43,8 @@
     "@cards/net": "*",
     "@cards/home": "*",
     "@cards/table": "*",
-    "@cards/lobby": "*"
+    "@cards/lobby": "*",
+    "@cards/editor": "*"
   },
   "devDependencies": {
     "typescript": "5.9.3"

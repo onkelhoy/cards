@@ -1,0 +1,63 @@
+{
+  "name": "@cards/editor",
+  "description": "Make a game: piles, deal, what cards mean, with the table next to it.",
+  "keywords": [
+    "papit",
+    "typescript",
+    "cards"
+  ],
+  "version": "0.0.1",
+  "scripts": {
+    "build": "npx @papit/build -- --error --ancestors",
+    "start": "npx @papit/server --info --live"
+  },
+  "main": "./lib/bundle.js",
+  "types": "./lib/bundle.d.ts",
+  "type": "module",
+  "files": [
+    "asset/",
+    "lib/"
+  ],
+  "exports": {
+    ".": {
+      "import": "./lib/bundle.js",
+      "types": "./lib/bundle.d.ts"
+    }
+  },
+  "author": "henry",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onkelhoy/cards.git",
+    "directory": "packages/pages/editor"
+  },
+  "sideEffects": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@papit/web-component": "^0.0.14",
+    "@papit/button": "^0.1.10",
+    "@papit/input": "^0.0.10",
+    "@cards/deck": "*",
+    "@papit/accordion": "^0.1.12",
+    "@papit/switch": "^0.1.13",
+    "@cards/table": "*"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "papit": {
+    "publish": false,
+    "type": "web-component",
+    "main": "editor",
+    "htmlprefix": "cd",
+    "components": {
+      "editor": {
+        "className": "Editor",
+        "htmlprefix": "cd"
+      }
+    }
+  }
+}

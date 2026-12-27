@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { act, faces, fits, newTable, playable, PRESETS, rankOf, sit, viewOf } from "@cards/deck";
+import { act, cleanDraft, faces, newDraft, sameGame, toPreset, fits, newTable, playable, PRESETS, rankOf, sit, viewOf } from "@cards/deck";
 
 const preset = id => PRESETS.find(other => other.id === id);
 function seeded(seed) {
@@ -244,4 +244,24 @@ test("whole games: bots get to an end and no card is ever lost", () => {
         if (state.phase === "over") ended++;
     }
     assert.ok(ended > 50, `only ${ended} of 60 ended`);
+});
+
+test("drafts: junk is refused or made whole, and always deals", () => {
+    for (const junk of [null, 5, "x", [], {}, { id: 5 }]) assert.equal(cleanDraft(junk), null);
+    const odd = cleanDraft({ id: "x", name: "<b>hi</b>", decks: 99, hand: "7", front: { piles: 50, up: -3 }, climb: { on: true, wild: ["2", "nope"], burn: "10" }, piles: [{ id: "hand" }, { id: "p1", tap: "p1", down: "rest" }, { id: "p1" }, null], notes: { K: "drink", evil: "x" } });
+    assert.equal(odd.decks, 4);
+    assert.deepEqual(odd.climb.wild, ["2"]);
+    assert.deepEqual(odd.piles.map(one => one.role), ["", "draw", "play", "gone"]);
+    assert.deepEqual(odd.notes, { K: "drink" });
+    assert.deepEqual(cleanDraft(odd), odd);
+    let state = newTable(toPreset(odd));
+    const seats = [0, 1].map(i => sit(state, { key: `k${i}`, name: `P${i}`, peer: `p${i}` }).id);
+    state = act(state, seats[0], { type: "deal" }, { host: true });
+    assert.equal(total(state), 52 * 4);
+});
+
+test("drafts: the same game under another name is the same game", () => {
+    const { draft } = preset("skitgubbe");
+    assert.ok(sameGame(draft, { ...draft, id: "other", name: "Vändtia", author: "Ada" }));
+    assert.ok(!sameGame(draft, { ...draft, hand: 4 }) && !sameGame(newDraft(), draft));
 });

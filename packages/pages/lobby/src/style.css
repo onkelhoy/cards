@@ -115,6 +115,12 @@ li {
     color: #555;
 }
 
+.make {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 .decks {
     display: flex;
     align-items: center;
@@ -127,8 +133,13 @@ pap-button {
     border-radius: 8px;
 }
 
+/* in reach however many games there are */
 .start {
+    position: sticky;
+    inset-block-end: max(12px, env(safe-area-inset-bottom));
+    z-index: 1;
     min-block-size: 52px;
+    box-shadow: 0 0 0 8px white;
 }
 
 .error {

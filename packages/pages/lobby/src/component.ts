@@ -2,7 +2,7 @@ import { bind, CustomElement, html, property } from "@papit/web-component";
 import "@papit/button";
 import "@papit/input";
 import "@papit/radio";
-import { PRESETS, type Action, type View } from "@cards/deck";
+import { PRESETS, type Action, type Preset, type View } from "@cards/deck";
 import "@cards/share";
 
 import sheet from "./style.css" with { type: "css" };
@@ -14,6 +14,7 @@ const MAX_DECKS = 4;
  * picks the game, and plays like everyone else.
  *
  * @element cd-lobby
+ * @fires edit `CustomEvent<boolean>` make a new game, or with `true` change the one picked
  * @fires act `CustomEvent<Action>` @fires name `CustomEvent<string>` @fires leave
  */
 export class Lobby extends CustomElement {
@@ -27,13 +28,16 @@ export class Lobby extends CustomElement {
     /** My name, to start with. */
     @property({ type: String, rerender: true }) name: string = "";
 
+    /** The games to pick from. */
+    @property({ type: Object, attribute: false, rerender: true }) presets: Preset[] = PRESETS;
+
     private act(action: Action) {
         this.error = "";
         this.dispatchEvent(new CustomEvent("act", { detail: action }));
     }
 
     private setup(id: string, decks: number) {
-        const preset = PRESETS.find(other => other.id === id);
+        const preset = this.presets.find(other => other.id === id);
         if (preset) this.act({ type: "setup", preset, decks });
     }
 
@@ -47,6 +51,8 @@ export class Lobby extends CustomElement {
     @bind private handleFewer() { if (this.view) this.setup(this.view.preset.id, Math.max(1, this.view.decks - 1)); }
     @bind private handleMore() { if (this.view) this.setup(this.view.preset.id, Math.min(MAX_DECKS, this.view.decks + 1)); }
     @bind private handleStart() { this.act({ type: "deal" }); }
+    @bind private handleNew() { this.dispatchEvent(new CustomEvent("edit", { detail: false })); }
+    @bind private handleEdit() { this.dispatchEvent(new CustomEvent("edit", { detail: true })); }
     @bind private handleLeave() { this.dispatchEvent(new CustomEvent("leave")); }
 
     @bind
@@ -67,11 +73,15 @@ export class Lobby extends CustomElement {
     private games(view: View) {
         return html`
             <div class="games" role="radiogroup" aria-label="Game">
-                ${PRESETS.map(preset => html`
+                ${this.presets.map(preset => html`
                     <pap-radio name="preset" value="${preset.id}" @change="${this.handlePreset}">
                         <span class="game"><strong>${preset.name}</strong><small>${preset.about ?? ""}</small></span>
                     </pap-radio>
                 `)}
+            </div>
+            <div class="make">
+                <pap-button variant="outline" @click="${this.handleNew}">Create new</pap-button>
+                <pap-button variant="clear" @click="${this.handleEdit}">Change ${view.preset.name}</pap-button>
             </div>
             <div class="line">
                 <span>Decks</span>
