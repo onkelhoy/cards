@@ -12,7 +12,7 @@ const skitgubbe: Preset = {
     piles: [
         { id: "draw", name: "Draw", owner: "table", layout: "stack", lands: "down", row: 0, tap: { to: "hand" } },
         { id: "pile", name: "Pile", owner: "table", layout: "stack", lands: "up", row: 0 },
-        { id: "burnt", name: "Gone", owner: "table", layout: "stack", lands: "down", row: 0 },
+        { id: "burnt", name: "Gone", owner: "table", layout: "stack", lands: "up", row: 0 },
         { id: "a", name: "", owner: "player", layout: "fan", take: "owner", lands: "up" },
         { id: "b", name: "", owner: "player", layout: "fan", take: "owner", lands: "up" },
         { id: "c", name: "", owner: "player", layout: "fan", take: "owner", lands: "up" },

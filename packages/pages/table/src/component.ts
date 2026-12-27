@@ -11,11 +11,28 @@ import { layout, pileName, TALL, type Layout } from "./layout";
 import sheet from "./style.css" with { type: "css" };
 
 type Dialog = HTMLElement & { showModal(): void; close(): void };
-type Drag = { ids: string[]; pointer: number; x: number; y: number; on: boolean };
+type Drag = {
+    ids: string[];
+    pointer: number;
+    /** Where the finger went down, and is. */
+    x: number; y: number; dx: number; dy: number;
+    on: boolean;
+    /** Where each card is now: they follow the finger, the ones behind a little later. */
+    at: { x: number; y: number; r: number }[];
+};
 
 const DRAG_FROM = 8;
 const DOUBLE_MS = 350;
 const NOPE_MS = 2500;
+/** How much of the way to the finger a card goes each frame, and how much less each one behind it. */
+const FOLLOW = .42, TRAIL = .8;
+/** Between the cards held, so each can be seen. */
+const SPREAD = 16;
+const LEAN_MOST = 14;
+/** Between cards on their way at the same time. */
+const STAGGER = 28;
+/** A card put down waits this long there for the host's answer. */
+const HOLD_MS = 900;
 
 /**
  * The table. Set `view` (and `invite`), it shows it and says what the player wants.
@@ -39,11 +56,22 @@ export class Table extends CustomElement {
     private tapped = { id: "", at: 0 };
     private sorted = true;
     private peeking: string | null = null;
+    /** Put down, not answered yet: they stay where they were let go. */
+    private held = new Set<string>();
+    private heldTimer: ReturnType<typeof setTimeout> | undefined;
+    private frame = 0;
+    /** Cards per pile the last time, to see where a new one came from. */
+    private counts = new Map<string, number>();
     private nopeTimer: ReturnType<typeof setTimeout> | undefined;
     private resize = new ResizeObserver(() => this.paint());
 
     get view() { return this._view; }
     set view(view: View | null) {
+        for (const id of this.held)
+        {
+            const before = this.holder(id)?.id;
+            if (view?.piles.find(pile => pile.cards.some(card => card.id === id))?.id !== before) this.held.delete(id);
+        }
         this._view = view;
         this.paint();
     }
@@ -68,7 +96,9 @@ export class Table extends CustomElement {
         clearTimeout(this.nopeTimer);
         this.nopeTimer = setTimeout(() => { note.classList.remove("nope"); this.paint(); }, NOPE_MS);
         this.drag = null;
+        this.held.clear();
         this.paint();
+        buzz([20, 40, 20]);
     }
 
     // the markup never changes, `paint` fills it
@@ -107,6 +137,8 @@ export class Table extends CustomElement {
     disconnectedCallback() {
         super.disconnectedCallback?.();
         this.resize.disconnect();
+        cancelAnimationFrame(this.frame);
+        clearTimeout(this.heldTimer);
         clearTimeout(this.nopeTimer);
     }
 
@@ -195,48 +227,81 @@ export class Table extends CustomElement {
     }
 
     private paintCards(view: View, board: HTMLElement) {
-        const { cards: spots, piles } = this.spots!;
-        const first = view.piles.find(pile => !pile.owner);
-        const source = first && piles.get(first.id);
+        const { cards: spots } = this.spots!;
+        const changed = new Map(view.piles.map(pile => [pile.id, pile.count - (this.counts.get(pile.id) ?? pile.count)]));
+        this.counts = new Map(view.piles.map(pile => [pile.id, pile.count]));
+        const less = view.piles.filter(pile => changed.get(pile.id)! < 0), more = view.piles.filter(pile => changed.get(pile.id)! > 0);
 
         for (const [id, element] of this.cards)
         {
             if (spots.has(id)) continue;
-            // off to someone's hand, or under a pile
             this.cards.delete(id);
-            element.style.opacity = "0";
-            element.style.pointerEvents = "none";
-            setTimeout(() => element.remove(), 250);
+            // off to someone's hand, or under a pile
+            const to = more.find(pile => pile.owner && pile.owner !== view.me) ?? more[0];
+            this.gone(element, to && this.place(to, board));
         }
+        let moving = 0;
         for (const pile of view.piles) for (const card of pile.cards)
         {
             const spot = spots.get(card.id);
             if (!spot) continue;
+            const own = pile.owner === view.me, hand = this.def(pile).layout === "hand";
             let element = this.cards.get(card.id);
+            const fresh = !element;
             if (!element)
             {
                 element = document.createElement("cd-card") as Card;
                 element.dataset.card = card.id;
-                if (source) element.style.translate = `${source.x}px ${source.y}px`;
                 board.append(element);
                 this.cards.set(card.id, element);
-                // starts at the draw pile, then glides to its place
+                // comes from where a card went missing: the draw pile, or someone's hand
+                const from = less.find(other => own ? !other.owner : other.owner && other.owner !== view.me) ?? less[0] ?? view.piles.find(other => !other.owner);
+                const place = from && this.place(from, board);
+                if (place) Object.assign(element.style, { translate: `${place.x}px ${place.y}px`, scale: String(place.scale) });
                 void element.offsetWidth;
             }
-            const own = pile.owner === view.me, hand = this.def(pile).layout === "hand";
             element.show(card.face, card.up || (own && !!card.face));
             const picked = this.picked.has(card.id);
             element.classList.toggle("picked", picked);
+            element.classList.toggle("mine", this.mine(pile));
             element.classList.toggle("dim", hand && !!this.rules && view.phase === "play" && !!card.face && !playable(view, card.face));
             element.setAttribute("role", "button");
             element.setAttribute("aria-label", nameOf(card) + (picked ? ", picked" : ""));
             element.tabIndex = this.mine(pile) ? 0 : -1;
             const dragging = !!this.drag?.on && this.drag.ids.includes(card.id);
             element.classList.toggle("drag", dragging);
-            if (dragging) continue;
-            element.style.zIndex = String(spot.z);
-            element.style.translate = `${spot.x}px ${spot.y - (picked && hand ? 14 : 0)}px`;
+            element.toggleAttribute("lifted", dragging || this.held.has(card.id));
+            if (dragging || this.held.has(card.id)) continue;
+
+            const translate = `${spot.x}px ${spot.y - (picked && hand ? 16 : 0)}px`;
+            if (element.style.translate !== translate && (fresh || element.dataset.pile !== pile.id))
+            {
+                element.style.transitionDelay = `${moving++ * STAGGER}ms`;
+                // over the others while it travels
+                element.style.zIndex = String(3000 + spot.z);
+                const land = element;
+                setTimeout(() => { land.style.transitionDelay = ""; if (!land.classList.contains("drag")) land.style.zIndex = String(spot.z); }, 260 + moving * STAGGER);
+            }
+            else if (!element.style.transitionDelay) element.style.zIndex = String(spot.z);
+            element.dataset.pile = pile.id;
+            Object.assign(element.style, { translate, rotate: `${spot.r.toFixed(2)}deg`, scale: "" });
         }
+    }
+
+    /** Where a pile is on the board: someone else's is at their name. */
+    private place(pile: PileView, board: HTMLElement) {
+        const card = this.spots!.card;
+        const box = this.spots!.piles.get(pile.id);
+        if (box) return { x: box.x + (box.w - card) / 2, y: box.y, scale: 1 };
+        const seat = this.shadowRoot!.querySelector(`[data-seat="${pile.owner}"]`)?.getBoundingClientRect(), area = board.getBoundingClientRect();
+        return seat ? { x: seat.x + seat.width / 2 - area.x - card / 2, y: seat.y + seat.height / 2 - area.y - card * TALL / 2, scale: .3 } : undefined;
+    }
+
+    private gone(element: HTMLElement, to?: { x: number; y: number; scale: number }) {
+        element.classList.add("gone");
+        element.style.zIndex = "4000";
+        if (to) Object.assign(element.style, { translate: `${to.x}px ${to.y}px`, scale: String(to.scale), rotate: "0deg" });
+        setTimeout(() => element.remove(), 420);
     }
 
     private paintSeats(view: View) {
@@ -385,7 +450,12 @@ export class Table extends CustomElement {
         const order = this._view!.piles.flatMap(pile => pile.cards.map(card => card.id));
         const cards = [...this.picked].sort((a, b) => order.indexOf(a) - order.indexOf(b));
         this.picked.clear();
-        if (cards.length) this.act({ type: "move", cards, to });
+        if (!cards.length) return this.paint();
+        for (const id of cards) this.held.add(id);
+        clearTimeout(this.heldTimer);
+        this.heldTimer = setTimeout(() => { this.held.clear(); this.paint(); }, HOLD_MS);
+        buzz(8);
+        this.act({ type: "move", cards, to });
         this.paint();
     }
 
@@ -451,34 +521,73 @@ export class Table extends CustomElement {
         const pile = id ? this.holder(id) : undefined;
         if (!id || !pile || !this.mine(pile)) return;
         const ids = this.picked.has(id) ? [...this.picked] : this.along(id, pile);
-        this.drag = { ids, pointer: event.pointerId, x: event.clientX, y: event.clientY, on: false };
+        this.drag = { ids, pointer: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, on: false, at: [] };
+        for (const other of ids) this.cards.get(other)?.classList.add("press");
     };
 
     private handleMove = (event: PointerEvent) => {
         const { drag, spots } = this;
         if (!drag || !spots || event.pointerId !== drag.pointer) return;
-        const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+        drag.dx = event.clientX - drag.x;
+        drag.dy = event.clientY - drag.y;
         if (!drag.on)
         {
-            if (Math.hypot(dx, dy) < DRAG_FROM) return;
+            if (Math.hypot(drag.dx, drag.dy) < DRAG_FROM) return;
             drag.on = true;
             this.$(".board").setPointerCapture(event.pointerId);
+            this.lift(drag);
         }
-        drag.ids.forEach((id, n) => {
-            const element = this.cards.get(id), spot = spots.cards.get(id);
-            if (!element || !spot) return;
-            element.classList.add("drag");
-            element.style.zIndex = String(5000 + n);
-            element.style.translate = `${spot.x + dx}px ${spot.y + dy}px`;
-        });
-        const over = this.under(event);
-        for (const [id, element] of this.piles) element.classList.toggle("drop", id === over);
+        const over = this.under(event), seat = this.seatAt(event);
+        for (const [id, element] of this.piles) element.classList.toggle("drop", !seat && id === over);
+        for (const element of this.shadowRoot!.querySelectorAll<HTMLElement>(".seat")) element.classList.toggle("drop", element.dataset.seat === seat && seat !== this._view?.me);
     };
+
+    private seatAt(event: PointerEvent) {
+        return this.shadowRoot!.elementsFromPoint(event.clientX, event.clientY).map(element => (element as HTMLElement).closest<HTMLElement>(".seat")?.dataset.seat).find(Boolean);
+    }
+
+    /** Off the table: bigger, a deeper shadow, and they swing along with the finger. */
+    private lift(drag: Drag) {
+        buzz(12);
+        const spots = this.spots!, cards = drag.ids.map(id => this.cards.get(id)!);
+        const lead = drag.ids.map(id => spots.cards.get(id)!);
+        drag.at = lead.map(({ x, y, r }) => ({ x, y, r }));
+        cards.forEach((card, n) => {
+            card.classList.remove("press");
+            card.classList.add("drag");
+            card.toggleAttribute("lifted", true);
+            card.style.zIndex = String(5000 + n);
+        });
+        const down = this.def(this.holder(drag.ids[0])!).layout === "down";
+        const step = () => {
+            if (this.drag !== drag) return;
+            drag.at.forEach((at, n) => {
+                // several come together under the finger, a column stays a column
+                const x = (down ? lead[n].x : lead[0].x + n * SPREAD) + drag.dx, y = (down ? lead[n].y : lead[0].y) + drag.dy;
+                const pull = FOLLOW * TRAIL ** n, vx = (x - at.x) * pull;
+                at.x += vx;
+                at.y += (y - at.y) * pull;
+                const lean = Math.max(-LEAN_MOST, Math.min(LEAN_MOST, vx * .9)) + (down ? 0 : (n - (drag.at.length - 1) / 2) * 4);
+                at.r += (lean - at.r) * .18;
+                Object.assign(cards[n].style, { translate: `${at.x}px ${at.y}px`, rotate: `${at.r}deg` });
+            });
+            this.frame = requestAnimationFrame(step);
+        };
+        cancelAnimationFrame(this.frame);
+        this.frame = requestAnimationFrame(step);
+    }
+
+    private settle() {
+        cancelAnimationFrame(this.frame);
+        for (const element of this.cards.values()) element.classList.remove("press");
+        for (const element of this.shadowRoot!.querySelectorAll(".drop")) element.classList.remove("drop");
+    }
 
     private handleUp = (event: PointerEvent) => {
         const { drag } = this;
         if (drag && event.pointerId !== drag.pointer) return;
         this.drag = null;
+        this.settle();
         if (!drag?.on)
         {
             const target = event.target as HTMLElement;
@@ -487,10 +596,7 @@ export class Table extends CustomElement {
             else if (pile) this.tapPile(pile);
             return;
         }
-        for (const element of this.piles.values()) element.classList.remove("drop");
-        // onto a player: pick the pile there
-        const seat = this.shadowRoot!.elementsFromPoint(event.clientX, event.clientY).map(element => (element as HTMLElement).closest<HTMLElement>(".seat")?.dataset.seat).find(Boolean);
-        const over = this.under(event);
+        const seat = this.seatAt(event), over = this.under(event);
         if (seat || (over && this.holder(drag.ids[0])?.id !== over))
         {
             this.picked = new Set(drag.ids);
@@ -507,7 +613,7 @@ export class Table extends CustomElement {
 
     private handleCancel = () => {
         this.drag = null;
-        for (const element of this.piles.values()) element.classList.remove("drop");
+        this.settle();
         this.paint();
     };
 
@@ -535,6 +641,12 @@ export class Table extends CustomElement {
         }
         return best;
     }
+}
+
+/** A small tick in the hand, on phones that can. */
+function buzz(pattern: number | number[]) {
+    try { navigator.vibrate?.(pattern); }
+    catch { /* not allowed before the first tap */ }
 }
 
 function button(text: string, run: () => void, className = "") {

@@ -1,8 +1,21 @@
 import type { PileView, Preset, View } from "@cards/deck";
 
 export type Box = { x: number; y: number; w: number; h: number };
-export type Spot = { x: number; y: number; z: number };
+/** `r` in degrees: nobody puts a card down perfectly straight. */
+export type Spot = { x: number; y: number; z: number; r: number };
 export type Layout = { card: number; piles: Map<string, Box>; cards: Map<string, Spot> };
+
+/** How crooked cards lie, at most. */
+const TILT = { stack: 4.5, fan: 2.2, down: .8, hand: .9 };
+/** The hand is held like a fan: the outer cards lean out and sit lower. */
+const ARC = { lean: 2.4, most: 9, sink: .012 };
+
+/** Always the same for a card on a pile, another when it lands somewhere else. */
+function tilt(card: string, pile: string, most: number) {
+    let hash = 2166136261;
+    for (const char of card + pile) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    return ((hash >>> 8) % 2001 / 1000 - 1) * most;
+}
 
 /** Height of a card for its width. */
 export const TALL = 7 / 4;
@@ -57,7 +70,7 @@ export function layout(view: View, width: number, height: number, order: (pile: 
             {
                 const step = list.length > 1 ? Math.min(card * .55, (w - card) / (list.length - 1)) : 0;
                 const start = x + (w - card - step * (list.length - 1)) / 2;
-                list.forEach((one, n) => cards.set(one.id, { x: start + step * n, y: top, z: z++ }));
+                list.forEach((one, n) => cards.set(one.id, { x: start + step * n, y: top, z: z++, r: tilt(one.id, pile.id, TILT.fan) }));
             }
             else if (kind === "down")
             {
@@ -66,14 +79,14 @@ export function layout(view: View, width: number, height: number, order: (pile: 
                 let at = top;
                 for (const one of list)
                 {
-                    cards.set(one.id, { x, y: at, z: z++ });
+                    cards.set(one.id, { x, y: at, z: z++, r: tilt(one.id, pile.id, TILT.down) });
                     at += card * (one.up ? DOWN.open : DOWN.closed) * squeeze;
                 }
             }
             else list.forEach((one, n) => {
                 // what lies under it peeks out, where there's room
                 const lift = one.up && row.length < 5 ? (n - list.length + 1) * card * .16 : 0;
-                cards.set(one.id, { x: x - lift, y: top, z: z++ });
+                cards.set(one.id, { x: x - lift, y: top, z: z++, r: tilt(one.id, pile.id, TILT.stack) });
             });
             x += w + GAP;
         }
@@ -89,7 +102,13 @@ export function layout(view: View, width: number, height: number, order: (pile: 
             const row = Math.floor(n / per), inRow = Math.min(per, ids.length - row * per);
             const step = inRow > 1 ? Math.min(card + 6, (width - GAP * 2 - card) / (inRow - 1)) : 0;
             const start = (width - card - step * (inRow - 1)) / 2;
-            cards.set(id, { x: start + step * (n % per), y: top + row * card * .75, z: 1000 + n });
+            const off = n % per - (inRow - 1) / 2, lean = Math.min(ARC.lean, ARC.most * 2 / Math.max(1, inRow - 1));
+            cards.set(id, {
+                x: start + step * (n % per),
+                y: top + row * card * .75 + off * off * lean * ARC.sink * card * .25,
+                z: 1000 + n,
+                r: off * lean + tilt(id, "", TILT.hand),
+            });
         });
     }
     return { card, piles, cards };

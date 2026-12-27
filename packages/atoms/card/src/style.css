@@ -10,7 +10,7 @@
     inline-size: 100%;
     block-size: 100%;
     transform-style: preserve-3d;
-    transition: transform .25s ease;
+    transition: transform .34s cubic-bezier(.3, 1.25, .5, 1);
 }
 
 :host([up]) .inner {
@@ -26,7 +26,6 @@
     background-image: var(--cd-skin);
     background-size: 1300% 500%;
     image-rendering: pixelated;
-    filter: drop-shadow(0 1px 1px rgb(0 0 0 / .35));
 }
 
 .front {
@@ -35,6 +34,33 @@
 
 .back {
     background-position: 0 100%;
+}
+
+/* two shadows that fade over each other: cheaper than animating one */
+.inner::before,
+.inner::after {
+    content: "";
+    position: absolute;
+    inset: 2%;
+    border-radius: 8%;
+    transition: opacity .2s;
+}
+
+.inner::before {
+    box-shadow: 0 1px 3px rgb(0 0 0 / .45);
+}
+
+.inner::after {
+    box-shadow: 0 18px 28px rgb(0 0 0 / .45);
+    opacity: 0;
+}
+
+:host([lifted]) .inner::before {
+    opacity: 0;
+}
+
+:host([lifted]) .inner::after {
+    opacity: 1;
 }
 
 .joker {
