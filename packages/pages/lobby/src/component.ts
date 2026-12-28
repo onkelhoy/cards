@@ -22,6 +22,10 @@ export class Lobby extends CustomElement {
 
     @property({ type: Object, attribute: false, rerender: true }) view: View | null = null;
     @property({ type: Object, attribute: false, rerender: true }) invite: { code: string; link: string } | null = null;
+    /** My network may keep others out. */
+    @property({ type: Boolean, rerender: true }) strict: boolean = false;
+    /** Getting a code doesn't work: four digits to read out. */
+    @property({ type: String, rerender: true }) trouble: string = "";
     /** Why there's no code yet. */
     @property({ type: String, rerender: true }) status: string = "";
     @property({ type: String, rerender: true }) error: string = "";
@@ -105,12 +109,13 @@ export class Lobby extends CustomElement {
                 <section class="invite">
                     ${this.invite
                 ? html`<cd-share no-scan link="${this.invite.link}" code="${this.invite.code}"></cd-share>`
-                : html`<p class="pending" role="status">${this.status || "Getting a code…"}</p>`}
+                : html`<p class="pending" role="status">${this.status || "Getting a code…"}${this.trouble ? html` <b>Code ${this.trouble}</b>` : ""}</p>`}
+                    ${this.invite && this.strict ? html`<p class="strict" role="status">Your network is strict: friends may only get in on the same Wi-Fi, or your hotspot. A VPN can cause this too.</p>` : ""}
                 </section>
                 <section>
                     <h2>Players</h2>
                     <ul>${view.seats.map(seat => html`<li>${seat.id === view.me ? `${seat.name} (you)` : seat.name}</li>`)}</ul>
-                    <label class="line">Your name <pap-input name="name" aria-label="Your name" maxlength="16" autocomplete="nickname" defaultvalue="${this.name}" @input="${this.handleName}"></pap-input></label>
+                    <label class="line">Your name <pap-input name="name" aria-label="Your name" placeholder="Enter your name" maxlength="16" autocomplete="nickname" defaultvalue="${this.name}" @input="${this.handleName}"></pap-input></label>
                     <h2>Game</h2>
                     ${mine ? this.games(view) : html`<p><strong>${view.preset.name}</strong>, ${view.decks > 1 ? `${view.decks} decks` : "1 deck"}</p>`}
                     ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ""}

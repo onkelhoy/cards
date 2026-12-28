@@ -16,8 +16,18 @@ function write(storage: () => Storage, key: string, value: unknown) {
 const tab = () => sessionStorage;
 const device = () => localStorage;
 
-export const loadName = () => String(read<string>(device, "cards:name") ?? "");
 export const saveName = (name: string) => write(device, "cards:name", name);
+
+const BOBS = ["Bob", "Bobirino", "Bobby", "McBob", "Bobbiruny", "Bobster", "Bobzilla", "Sir Bob", "Bobinator", "Bobcat", "Bobsled", "Von Bob", "Bobalicious", "Kebob", "Bobbington"];
+
+/** What I call myself. Until I say so I'm some Bob, and stay that Bob. (A browser can't tell what a phone is called.) */
+export function loadName(): string {
+    const kept = String(read<string>(device, "cards:name") ?? "").trim();
+    if (kept && kept !== "null") return kept;
+    const name = BOBS[Math.floor(Math.random() * BOBS.length)];
+    saveName(name);
+    return name;
+}
 
 /** This tab's own secret: the host knows us by it after a reload. */
 export function myKey() {

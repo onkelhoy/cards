@@ -1,5 +1,5 @@
 import { act, maybeStart, newTable, Refused, sit, viewOf, type Action, type Preset, type State, type View } from "@cards/deck";
-import { GameError, GameNetwork, withoutInvite, type EndReason, type Game, type LobbyStatus, type Trying } from "@papit/game-network";
+import { GameError, GameNetwork, strictNetwork, withoutInvite, type EndReason, type Game, type LobbyStatus, type Trying } from "@papit/game-network";
 
 import { cleanCode, inviteLink, longCode, newCode, parseInvite, shortCode } from "./code";
 import { APP, signalUrl, TIMING, VERSION } from "./config";
@@ -13,6 +13,10 @@ export type SessionEvents = {
     nope: string;
     /** The lobby, or a game being found again. */
     status: LobbyStatus | "reconnecting";
+    /** Connecting isn't going well: four digits to read out, see `explainCode` in @papit/game-network. */
+    trouble: string;
+    /** My network is strict: others may not get to my table from another one. */
+    strict: boolean;
     /** Microphone, sound, who talks, and the chat. */
     talk: Talking;
     /** I'm away from the table, `null` when I left myself. */
@@ -24,8 +28,12 @@ type Handler<T> = (detail: T) => void;
 const SIT_EVERY = 1500;
 /** An owner coming back waits this long for the stand-in's newer table. */
 const BACKUP_WAIT = 2500;
-/** A guest hears "no game with that code" after this: the host may be sending the link from another app. */
+/** A typed code that nobody knows is wrong after this. */
 const UNKNOWN_FOR = 30_000;
+/** A code from a link is right, but the host may still be sending it from another app: wait for them. */
+const INVITED_FOR = 150_000;
+/** Quiet for this long is trouble. */
+const TROUBLE_AFTER = 8000;
 
 /**
  * One player's end of a table. The host holds the `State` and does everyone's actions in the order they
@@ -52,6 +60,7 @@ export class Session {
     private catchingUp = false;
     private readonly key = myKey();
     private asking: ReturnType<typeof setInterval> | undefined;
+    private watching: ReturnType<typeof setInterval> | undefined;
     private handlers = new Map<keyof SessionEvents, Set<Handler<any>>>();
 
     constructor(private name: string) { }
@@ -86,8 +95,8 @@ export class Session {
         void this.open();
     }
 
-    /** Lets others in. Keeps trying, the table works without. */
-    private async open() {
+    /** Lets others in, with the same `code` when there was one. Keeps trying, the table works without. */
+    private async open(code = newCode()) {
         const network = this.net(), { timing } = network.config;
         while (this.network === network && this.hosting && !this.game)
         {
@@ -95,39 +104,46 @@ export class Session {
             {
                 // a code nobody has is right this time, no need to look any longer
                 timing.unknownFor = 0;
-                const game = await network.createGame({ code: longCode(newCode()), name: `${this.name}'s table`, ownership: "shared", max: 8, media: MEDIA });
+                const game = await network.createGame({ code: longCode(code), name: `${this.name}'s table`, ownership: "shared", max: 8, media: MEDIA });
                 timing.unknownFor = UNKNOWN_FOR;
                 if (this.network !== network) return;
                 // someone else's table has this code: another one
                 if (!game.isHost)
                 {
                     game.leave();
+                    code = newCode();
                     continue;
                 }
                 this.enter(game);
                 if (this.state) this.hold(this.state);
+                void network.trace.probe().then(() => { if (this.network === network) this.emit("strict", strictNetwork(network.trace.code)); });
             }
             catch (error)
             {
                 console.warn("cards: couldn't open the table to others, trying again", error);
+                this.emit("trouble", network.trace.code);
                 await new Promise(resolve => setTimeout(resolve, 5000));
             }
         }
     }
 
-    async join(code: string) {
+    /** `invited`: the code came with a link. */
+    async join(code: string, invited = false) {
         const clean = cleanCode(code);
         if (!clean) throw new GameError("not-found");
-        this.enter(await this.net().joinGame(longCode(clean), { onTrying: this.trying }));
+        const network = this.net();
+        network.config.timing.unknownFor = invited ? INVITED_FOR : UNKNOWN_FOR;
+        this.enter(await network.joinGame(longCode(clean), { onTrying: this.trying }));
     }
 
     /** Back to the table of before a reload. False when it's gone. */
     async resume() {
         const saved = loadTable();
-        if (saved && !saved.code)
+        // nobody else was there to hold it meanwhile: mine right away, with the same code
+        if (saved && (!saved.code || !saved.state.seats.some(seat => seat.here && seat.key !== this.key)))
         {
             this.hold(saved.state);
-            void this.open();
+            void this.open(saved.code ?? undefined);
             return true;
         }
         const game = await this.net().resume();
@@ -157,6 +173,7 @@ export class Session {
         saveTable(null);
         saveSeat(null);
         const { network } = this;
+        clearInterval(this.watching);
         this.network = this.game = this.state = this.backup = this.view = null;
         this.hosting = false;
         // `close` leaves the game, whose `end` is ours then
@@ -187,7 +204,23 @@ export class Session {
         const network = new GameNetwork({ signal: signalUrl(), app: APP, version: VERSION, profile: { name: this.name }, timing: TIMING });
         network.addEventListener("status", event => this.emit("status", (event as CustomEvent).detail));
         network.addEventListener("trying", event => this.trying((event as CustomEvent).detail));
+        this.watch(network);
         return this.network = network;
+    }
+
+    /** While there's no code to give out, or no table to see: says how far it got. */
+    private watch(network: GameNetwork) {
+        clearInterval(this.watching);
+        let since = Date.now();
+        this.watching = setInterval(() => {
+            const { game, view } = this, fine = !!game && !game.closed && !!view;
+            if (fine) since = Date.now();
+            else if (Date.now() - since > TROUBLE_AFTER)
+            {
+                void network.trace.probe();
+                this.emit("trouble", network.trace.code);
+            }
+        }, 1000);
     }
 
     private enter(game: Game) {
@@ -198,7 +231,8 @@ export class Session {
 
         game.onMessage("sit", (data, from) => {
             if (!this.hosting || !this.state || typeof data?.key !== "string") return;
-            sit(this.state, { key: data.key.slice(0, 64), name: cleanName(data.name), peer: from });
+            const key = data.key.slice(0, 64);
+            sit(this.state, { key, name: this.free(cleanName(data.name), key), peer: from });
             this.changed();
         });
         game.onMessage("act", (data, from) => {
@@ -247,8 +281,13 @@ export class Session {
         });
         game.on("end", reason => {
             if (this.game !== game) return;
-            // a reload ends it as well, and wants to come back
-            if (reason === "gone") return;
+            // it closed under us (a phone put away for long): the same code again, it's been handed out
+            if (reason === "gone" && this.hosting)
+            {
+                const code = this.code ?? undefined;
+                this.game = null;
+                return void this.open(code);
+            }
             this.leaveQuietly(reason);
         });
         if (!game.isHost) this.ask();
@@ -302,8 +341,16 @@ export class Session {
         this.state = state;
         this.hosting = true;
         this.backup = null;
-        sit(state, { key: this.key, name: this.name, peer: this.game?.me ?? "me" });
+        sit(state, { key: this.key, name: this.free(this.name, this.key), peer: this.game?.me ?? "me" });
         this.changed();
+    }
+
+    /** Two iPhones at a table: "iPhone" and "iPhone 2". */
+    private free(name: string, key: string) {
+        const taken = new Set(this.state?.seats.filter(seat => seat.key !== key).map(seat => seat.name));
+        let own = name;
+        for (let n = 2; taken.has(own); n++) own = `${name.slice(0, 13)} ${n}`;
+        return own;
     }
 
     private seatOf(key: string) {
@@ -349,7 +396,7 @@ export class Session {
     }
 }
 
-export const cleanName = (name: unknown) => String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 16) || "Player";
+export const cleanName = (name: unknown) => String(name === "null" ? "" : name ?? "").replace(/\s+/g, " ").trim().slice(0, 16) || "Bob";
 
 /** Drops `?g=` from the address, so a reload doesn't join a game we left. */
 export function clearInvite() {

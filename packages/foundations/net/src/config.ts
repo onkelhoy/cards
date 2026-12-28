@@ -11,8 +11,9 @@ export const DEV_SIGNAL_PORT = 3599;
  * Card games are slow and phones get put away: wait longer than the defaults.
  * Players who come at the same moment each make a lobby, and find each other's table once those merge: look
  * for it early and often, well before a guest hears "no game with that code" (30 s).
+ * A lobby that didn't answer is often a host in their messages app: it's tried again soon.
  */
-export const TIMING = { resume: 60 * 60_000, reconnect: 5 * 60_000, hostWait: 3 * 60_000, earlyMerge: [400, 1000, 1800, 3000, 5000, 8000, 12_000, 17_000, 23_000] };
+export const TIMING = { resume: 60 * 60_000, reconnect: 5 * 60_000, hostWait: 3 * 60_000, lobbySkip: 12_000, rescan: 10_000, earlyMerge: [400, 1000, 1800, 3000, 5000, 8000, 12_000, 17_000, 23_000] };
 
 const KEY = "cards:signal";
 

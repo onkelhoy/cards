@@ -148,3 +148,19 @@ pap-button {
     background: #7c1d1d;
     color: white;
 }
+
+.pending b {
+    display: block;
+    margin-block-start: 4px;
+    color: #b91c1c;
+    font-size: 1.5rem;
+    letter-spacing: .1em;
+}
+
+.strict {
+    margin-block-start: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fdecc8;
+    color: #5c3b00;
+}

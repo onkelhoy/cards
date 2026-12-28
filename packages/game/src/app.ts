@@ -1,5 +1,5 @@
 import { hasGoals, newDraft, PRESETS, toPreset, type Action, type Draft } from "@cards/deck";
-import { cleanName, clearInvite, bestTime, loadGames, loadName, receiveGame, removeGame, saveGame, saveName, saveTime, Session } from "@cards/net";
+import { cleanName, clearInvite, bestTime, directTrouble, loadGames, loadName, receiveGame, removeGame, saveGame, saveName, saveTime, Session } from "@cards/net";
 import "@cards/home";
 import type { Home } from "@cards/home";
 import "@cards/lobby";
@@ -20,6 +20,9 @@ const WHY: Record<string, string> = {
     "gone": "Lost the connection to the table.",
 };
 
+/** Most of the time it's the network: the phone company, a guest Wi-Fi, or a VPN. */
+const DIRECT = "Your networks may not let you connect directly. Keep the game open on both, and try the same Wi-Fi, or one phone's hotspot. Turn off any VPN.";
+
 /** The app: home until there's a table. A reload goes back to the table, an invite link straight to it. */
 export async function startApp(root: HTMLElement = document.body) {
     const home = document.createElement("cd-home") as Home, table = document.createElement("cd-table") as Table;
@@ -29,11 +32,12 @@ export async function startApp(root: HTMLElement = document.body) {
     talk.slot = "talk";
     talk.hidden = true;
     table.append(talk);
-    const busy = document.createElement("div"), text = document.createElement("span"), stop = document.createElement("button");
+    const busy = document.createElement("div"), text = document.createElement("span"), stop = document.createElement("button"), trouble = document.createElement("b"), tip = document.createElement("small");
     busy.className = "busy";
     busy.setAttribute("role", "status");
     stop.textContent = "Cancel";
-    busy.append(text, stop);
+    trouble.className = "trouble";
+    busy.append(text, trouble, tip, stop);
     let name = loadName();
     lobby.name = name;
     table.hidden = lobby.hidden = editor.hidden = busy.hidden = true;
@@ -41,6 +45,7 @@ export async function startApp(root: HTMLElement = document.body) {
     const games = () => { lobby.presets = [...PRESETS, ...loadGames().map(({ draft }) => toPreset(draft))]; };
     games();
 
+    const invited = Session.invited();
     let session: Session | null = null;
     let kept: unknown = null;
     let timed = false;
@@ -49,6 +54,7 @@ export async function startApp(root: HTMLElement = document.body) {
     const wait = (message: string | null) => {
         busy.hidden = !message;
         text.textContent = message ?? "";
+        if (!message) trouble.textContent = tip.textContent = "";
     };
     const show = (screen: HTMLElement) => {
         for (const other of [home, lobby, editor, table]) other.hidden = other !== screen;
@@ -58,17 +64,20 @@ export async function startApp(root: HTMLElement = document.body) {
         if (session?.view && !document.hidden && (!wake || wake.released)) navigator.wakeLock?.request("screen").then(lock => { wake = lock; }, () => undefined);
     };
     document.addEventListener("visibilitychange", awake);
+    // back through the browser's history: the page is as it was, its connections aren't
+    window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 
     /** Opens a session and does `go` with it, the home screen with the reason when that fails. */
     async function open(message: string | null, go: (session: Session) => Promise<unknown> | void) {
         session?.leave();
         const mine = session = new Session(cleanName(name));
-        home.error = "";
+        home.error = home.code = "";
         wait(message);
         mine.on("view", view => {
             if (mine !== session) return;
             table.invite = mine.code && mine.link ? { code: mine.code, link: mine.link } : null;
             lobby.invite = table.invite;
+            if (lobby.invite) lobby.trouble = "";
             if (hasGoals(view.preset))
             {
                 const over = view.phase === "over" && !!view.clock, { id } = view.preset;
@@ -104,14 +113,27 @@ export async function startApp(root: HTMLElement = document.body) {
             lobby.status = status === "waking" ? "Waking the server for a code, this can take a minute…" : "";
             if (mine.view && !mine.code) return;
             if (status === "waking") wait("Waking the server, this can take a minute…");
-            else if (status === "reconnecting") wait("Finding the table…");
+            else if (status === "reconnecting") wait(invited ? "Finding the table… Your friend needs to have the game open." : "Finding the table…");
             else if (mine.view) wait(null);
+        });
+        mine.on("trouble", code => {
+            if (mine !== session) return;
+            if (mine.view) lobby.trouble = code;
+            else
+            {
+                trouble.textContent = `Code ${code}`;
+                tip.textContent = directTrouble(code) ? DIRECT : "";
+            }
+        });
+        mine.on("strict", strict => {
+            if (mine === session) lobby.strict = strict;
         });
         mine.on("end", reason => {
             if (mine !== session) return;
             session = null;
             show(home);
-            lobby.error = "";
+            lobby.error = lobby.trouble = "";
+            lobby.strict = false;
             wait(null);
             void wake?.release();
             home.error = reason ? WHY[reason] ?? "The table is gone." : "";
@@ -126,7 +148,11 @@ export async function startApp(root: HTMLElement = document.body) {
             const reason = (error as { reason?: string }).reason ?? "gone";
             if (!(error as { reason?: string }).reason) console.warn("cards: couldn't open the table", error);
             mine.leave();
-            if (reason !== "left") home.error = WHY[reason] ?? WHY.gone;
+            if (reason === "left") return;
+            home.error = WHY[reason] ?? WHY.gone;
+            // a full table isn't trouble with the connection
+            home.code = ["gone", "not-found"].includes(reason) ? (error as { code?: string }).code ?? "" : "";
+            if (directTrouble(home.code)) home.error += ` ${DIRECT}`;
         }
     }
 
@@ -171,9 +197,8 @@ export async function startApp(root: HTMLElement = document.body) {
     }
     home.addEventListener("join", event => void open("Finding the table…", mine => mine.join((event as CustomEvent<string>).detail)));
 
-    const code = Session.invited();
     clearInvite();
-    if (code) await open("Finding the table…", mine => mine.join(code));
+    if (invited) await open("Finding the table…", mine => mine.join(invited, true));
     else if (Session.left) await open("Back to the table…", mine => mine.resume());
     return { home, lobby, table, get session() { return session; } };
 }

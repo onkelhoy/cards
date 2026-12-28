@@ -22,7 +22,7 @@ body {
     place-content: center;
     justify-items: center;
     gap: 16px;
-    background: rgb(0 0 0 / .6);
+    background: rgb(0 0 0 / .85);
     color: white;
 }
 
@@ -38,4 +38,32 @@ body {
     background: none;
     color: inherit;
     font: inherit;
+}
+
+.busy {
+    padding: 24px;
+    text-align: center;
+}
+
+/* read out to whoever can look it up */
+.trouble {
+    padding: 6px 14px;
+    border-radius: 8px;
+    background: #b91c1c;
+    font-size: 1.5rem;
+    letter-spacing: .1em;
+}
+
+.trouble:empty {
+    display: none;
+}
+
+.busy small {
+    max-inline-size: 22rem;
+    font-size: 1rem;
+    line-height: 1.4;
+}
+
+.busy small:empty {
+    display: none;
 }

@@ -23,6 +23,8 @@ export class Home extends CustomElement {
     static sheet = sheet;
 
     @property({ type: String, rerender: true }) error: string = "";
+    /** Four digits to read out when connecting failed. */
+    @property({ type: String, rerender: true }) code: string = "";
     @property({ type: Boolean, rerender: true }) joining: boolean = false;
 
     private busy = false;
@@ -64,7 +66,7 @@ export class Home extends CustomElement {
     @bind
     private handleJoining() {
         this.joining = !this.joining;
-        this.error = "";
+        this.error = this.code = "";
         if (this.joining) setTimeout(() => {
             const field = this.shadowRoot?.querySelector("pap-input")?.shadowRoot?.querySelector("input");
             field?.setAttribute("autocapitalize", "characters");
@@ -126,7 +128,7 @@ export class Home extends CustomElement {
                     <span>${DECKS.find(deck => deck.id === deckName())!.name}, tap for other cards</span>
                 </button>
                 <h1>Cards</h1>
-                ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ""}
+                ${this.error ? html`<p class="error" role="alert">${this.error}${this.code ? html` <b>Code ${this.code}</b>` : ""}</p>` : ""}
                 ${this.joining ? this.join() : this.start()}
             </main>
             <footer>Created by <strong>Henry Pap</strong> <span class="suits" aria-hidden="true"><i>♠</i><i>♥</i><i>♣</i><i>♦</i></span></footer>

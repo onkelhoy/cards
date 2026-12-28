@@ -93,6 +93,13 @@ cd-share {
     background: #7c1d1d;
 }
 
+.error b {
+    display: block;
+    margin-block-start: 4px;
+    font-size: 1.5rem;
+    letter-spacing: .1em;
+}
+
 /* ------------------------------------------------ the hand */
 
 .fan {
